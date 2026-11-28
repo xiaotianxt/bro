@@ -103,6 +103,18 @@ func TestInitializeIdentifiesBro(t *testing.T) {
 	}
 }
 
+// Clients that defer tool schemas show only these instructions up front, so
+// they must name the login tools or agents never find the 1Password route.
+func TestInitializeInstructionsNameLoginTools(t *testing.T) {
+	s := startServer(t)
+	got := s.client(t).session.InitializeResult().Instructions
+	for _, name := range []string{"login_form_inspect", "onepassword_find_logins", "onepassword_fill_login"} {
+		if !strings.Contains(got, name) {
+			t.Fatalf("instructions do not name %s: %q", name, got)
+		}
+	}
+}
+
 func TestForwardedToolsMapExtensionResultsAndErrors(t *testing.T) {
 	s := startServer(t)
 	ext := s.connectExt(t, "a")

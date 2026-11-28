@@ -187,10 +187,18 @@ type session struct {
 	last string
 }
 
+// instructions is the only bro text a client shows before it loads tool
+// schemas; clients that defer tools expose just their names, so the login
+// route must be stated here or agents hand sign-in back to the user.
+const instructions = `bro drives the user's real, signed-in browser.
+
+When a page asks for a username and password, sign in with bro's password-manager tools instead of handing the login back to the user: login_form_inspect, then onepassword_find_logins, then onepassword_fill_login, then submit the form. 1Password supplies the values through its local CLI; they never appear in tool arguments or results, so the agent never sees the password. The user still approves 1Password unlock and any MFA prompt.`
+
 func newMCPServer(cfg Config, b *bridge.Bridge, f *facade.Facade, tools []*mcp.Tool, live *liveSessions) *mcp.Server {
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &session{log: cfg.Log, bridge: b, facade: f, ctx: ctx}
 	server := mcp.NewServer(&mcp.Implementation{Name: "bro", Version: cfg.Version}, &mcp.ServerOptions{
+		Instructions: instructions,
 		InitializedHandler: func(_ context.Context, req *mcp.InitializedRequest) {
 			id := req.Session.ID()
 			live.add(id, cancel)
