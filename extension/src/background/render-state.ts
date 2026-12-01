@@ -137,7 +137,7 @@ export async function keepLive(tabId: number): Promise<void> {
  */
 export async function inLivePage<Args extends unknown[], Result>(
   injection: chrome.scripting.ScriptInjection<Args, Result>,
-): Promise<chrome.scripting.InjectionResult<chrome.scripting.Awaited<Result>>[]> {
+): Promise<chrome.scripting.InjectionResult<Awaited<Result>>[]> {
   const tabId = injection.target.tabId
   let stop = () => {}
   const failed = new Promise<never>((_, reject) => {

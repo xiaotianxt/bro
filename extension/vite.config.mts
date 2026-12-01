@@ -2,7 +2,7 @@ import { defineConfig } from 'vite'
 import { resolve } from 'path'
 import { copyFileSync, mkdirSync } from 'fs'
 
-const root = resolve(__dirname)
+const root = resolve(import.meta.dirname)
 const repoRoot = resolve(root, '..')
 let outputDirectory = resolve(root, 'dist')
 

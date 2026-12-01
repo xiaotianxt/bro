@@ -1,5 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+// bro calls sendCommand in its promise form; vi.mocked would type the mock by
+// the callback overload, which @types/chrome declares last.
+type SendCommand = (
+  target: chrome.debugger.DebuggerSession,
+  method: string,
+  params?: { [key: string]: unknown },
+) => Promise<object | undefined>
+const sendCommandMock = () => vi.mocked(chrome.debugger.sendCommand as SendCommand)
+
 // Rendering state is render-state.ts's contract, tested there.
 vi.mock('../render-state.js', () => ({ renderState: vi.fn(async () => 'painting') }))
 
@@ -111,8 +120,8 @@ describe('computer input', () => {
   it('holds background focus emulation until wheel rendering completes', async () => {
     let finishRendering!: (value: unknown) => void
     const rendering = new Promise((resolve) => { finishRendering = resolve })
-    const send = vi.mocked(chrome.debugger.sendCommand).getMockImplementation()!
-    vi.mocked(chrome.debugger.sendCommand).mockImplementation((target, method, params) => {
+    const send = sendCommandMock().getMockImplementation()!
+    sendCommandMock().mockImplementation((target, method, params) => {
       if (method === 'Runtime.evaluate') return rendering as Promise<object>
       return send(target, method, params)
     })
@@ -139,8 +148,8 @@ describe('computer input', () => {
   })
 
   it('reports a failed rendering barrier without replaying the delivered wheel', async () => {
-    const send = vi.mocked(chrome.debugger.sendCommand).getMockImplementation()!
-    vi.mocked(chrome.debugger.sendCommand).mockImplementation((target, method, params) => {
+    const send = sendCommandMock().getMockImplementation()!
+    sendCommandMock().mockImplementation((target, method, params) => {
       if (method === 'Runtime.evaluate') return Promise.resolve({
         exceptionDetails: { text: 'Uncaught', exception: { description: 'rendering failed' } },
       })
@@ -201,8 +210,8 @@ describe('computer input', () => {
   })
 
   it('detaches and reports failure if emulated focus cannot be cleared', async () => {
-    const send = vi.mocked(chrome.debugger.sendCommand).getMockImplementation()!
-    vi.mocked(chrome.debugger.sendCommand).mockImplementation(async (target, method, params) => {
+    const send = sendCommandMock().getMockImplementation()!
+    sendCommandMock().mockImplementation(async (target, method, params) => {
       if (method === 'Emulation.setFocusEmulationEnabled' && params?.['enabled'] === false) {
         throw new Error('reset rejected')
       }

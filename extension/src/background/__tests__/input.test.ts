@@ -1,6 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const cdp = vi.hoisted(() => ({ send: vi.fn(), resetInputFocus: vi.fn(), onDetach: vi.fn(), removeForeignFramesBeforeInput: vi.fn() }))
+// input.ts registers its detach listener once, at import. Keep it here rather
+// than in onDetach.mock.calls, which vitest clears before each test.
+const detachListeners = vi.hoisted(() => [] as Array<(tabId: number) => void>)
+const cdp = vi.hoisted(() => ({
+  send: vi.fn(),
+  resetInputFocus: vi.fn(),
+  onDetach: (listener: (tabId: number) => void) => void detachListeners.push(listener),
+  removeForeignFramesBeforeInput: vi.fn(),
+}))
 vi.mock('../cdp.js', () => ({ CDP_COMMAND_TIMEOUT_MS: 5000, cdpSession: cdp }))
 const render = vi.hoisted(() => ({ state: vi.fn() }))
 vi.mock('../render-state.js', async (actual) => ({
@@ -72,7 +80,7 @@ describe('scoped input focus', () => {
     const action = vi.fn()
     const queued = withInput(6, action)
     const queuedResult = expect(queued).rejects.toThrow('Queued input cancelled')
-    for (const [detached] of cdp.onDetach.mock.calls) detached(6)
+    for (const detached of detachListeners) detached(6)
     finish.open()
     await Promise.all([firstResult, queuedResult])
     expect(action).not.toHaveBeenCalled()

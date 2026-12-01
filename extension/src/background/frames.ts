@@ -42,7 +42,7 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
     if (id) state.targets.delete(id)
   }
   if (method !== 'Target.attachedToTarget') return
-  const event = params as AttachedTarget
+  const event = params as unknown as AttachedTarget
   if (event.targetInfo.type !== 'iframe') return
   state.targets.set(event.sessionId, event.targetInfo.targetId)
   if (state.targets.size > MAX_FRAMES) {
