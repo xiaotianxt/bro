@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- A change the page pushes while `browser.watch` is still starting is no
+  longer dropped. The page latch is installed by the watch's first probe and
+  can push before that probe answers; the push found no registered watch, so
+  the change waited for the next heartbeat (5 s by default).
+
 ## 2.3.1
 
 - `tabs_context` with `all: true` lists the tabs of every window, tagged

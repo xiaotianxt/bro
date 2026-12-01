@@ -937,9 +937,14 @@ func (f *Facade) startWatch(ctx context.Context, a watchArgs) (map[string]any, e
 		return f.bridge.Dispatch(ctx, "watch_probe", args, &tabID, browserID)
 	})
 	// The first probe runs in the call, so a target or pattern the page
-	// rejects fails the start instead of the first read.
+	// rejects fails the start instead of the first read. The watch is
+	// registered first: the probe installs the page latch, which can push
+	// before the probe answers, and a push for an unknown watch is dropped.
 	runCtx, cancel := context.WithCancel(context.Background())
 	w.cancel = cancel
+	f.watches.mu.Lock()
+	f.watches.watches[w.id] = w
+	f.watches.mu.Unlock()
 	w.probe(runCtx)
 	w.mu.Lock()
 	failed := w.trouble == "error" || w.lost
@@ -949,13 +954,13 @@ func (f *Facade) startWatch(ctx context.Context, a watchArgs) (map[string]any, e
 	}
 	w.mu.Unlock()
 	if failed {
+		f.watches.mu.Lock()
+		delete(f.watches.watches, w.id)
+		f.watches.mu.Unlock()
 		cancel()
 		w.stopPage()
 		return nil, ToolFailedError{"watch_probe", message}
 	}
-	f.watches.mu.Lock()
-	f.watches.watches[w.id] = w
-	f.watches.mu.Unlock()
 	go w.run(runCtx)
 	return w.read(ctx, 0, wait), nil
 }

@@ -776,3 +776,25 @@ func TestWatchPushContract(t *testing.T) {
 		})
 	}
 }
+
+// The extension installs the page latch during the first probe, so the page
+// can push before that probe has answered. The push must still count: before,
+// a watch was registered only after its first probe, the push found no watch
+// and was dropped, and the change waited for the next heartbeat.
+func TestWatchPushDuringFirstProbe(t *testing.T) {
+	s := startServer(t)
+	ext := s.connectExt(t, "a")
+	c := s.client(t)
+	target := openBlank(t, c, ext)
+	p := probeWith(t, ext, []probeStep{{reply: live("https://a.test", rec(false, "")), delay: 300 * time.Millisecond}})
+	call := c.Start("browser.watch", j(`{"targetId":%q,"intervalMs":60000,"text":"Done","waitMs":5000}`, target))
+	pushed := pushAll(t, ext, p, []pushStep{{result: live("https://a.test", rec(true, "Status Done"))}})
+	r := call.Wait()
+	if r.IsError {
+		t.Fatalf("start failed: %s", r.Text)
+	}
+	if took := time.Since(pushed); took > 2*time.Second {
+		t.Fatalf("the pushed change took %v: the push sent during the first probe was dropped", took)
+	}
+	checkEvents(t, eventsOf(r.Structured), []string{"met", "end"})
+}
