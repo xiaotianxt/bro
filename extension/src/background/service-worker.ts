@@ -1,6 +1,6 @@
 // Chrome Extension background service worker (Manifest V3).
 
-import { isToolCallMessage, isAgentDoneMessage } from '@bro/shared'
+import { isToolCallMessage } from '@bro/shared'
 import { cdpSession } from './cdp.js'
 import { bridgeClient } from './bridge-client.js'
 import { dispatchTool } from './tool-registry.js'
@@ -14,16 +14,16 @@ import { keepLive } from './render-state.js'
 import './tools/computer.js'
 import './tools/navigation.js'
 import './tools/dom.js'
-import { stopAllMonitoring, stopMonitoring } from './tools/monitoring.js'
+import './tools/monitoring.js'
 import './tools/tabs.js'
 import './tools/upload.js'
 import './tools/misc.js'
 import './tools/userscripts.js'
 import './tools/extensions.js'
 import './watch.js'
-import { authorizeLoginFill, revokeLoginForms } from './tools/login.js'
+import { authorizeLoginFill, revokeLoginForm } from './tools/login.js'
 
-chrome.tabs.onRemoved.addListener((tabId) => revokeLoginForms([tabId]))
+chrome.tabs.onRemoved.addListener(revokeLoginForm)
 import { PAUSE_ALARM, recoverPause } from './extension-pause.js'
 
 installDialogAnswers()
@@ -39,84 +39,11 @@ void restoreRenderPump().catch((error: unknown) => {
   console.warn('[RenderPump] Failed to restore background tabs:', error)
 })
 
-// ---------------------------------------------------------------------------
-// Stop agent cancellation token + per-tab indicator debounce
-// ---------------------------------------------------------------------------
-
 const activeRequests = new ActiveRequestTracker()
-
-// Per-tab debounce timers: tabId → setTimeout handle.
-// After a tool finishes on a tab, we schedule hiding its indicator after
-// INDICATOR_HIDE_DELAY_MS. A new tool call on the same tab cancels the timer,
-// keeping the indicator visible across consecutive calls.
-const INDICATOR_HIDE_DELAY_MS = 10_000
-const hideIndicatorTimers = new Map<number, ReturnType<typeof setTimeout>>()
-
-function scheduleHideIndicator(tabId: number): void {
-  const existing = hideIndicatorTimers.get(tabId)
-  if (existing !== undefined) clearTimeout(existing)
-  hideIndicatorTimers.set(tabId, setTimeout(() => {
-    hideIndicatorTimers.delete(tabId)
-    activeIndicatorTabs.delete(tabId)
-    sendIndicatorMessage(tabId, 'INDICATOR_HIDE')
-  }, INDICATOR_HIDE_DELAY_MS))
-}
-
-function cancelHideIndicatorForTab(tabId: number): void {
-  const existing = hideIndicatorTimers.get(tabId)
-  if (existing !== undefined) {
-    clearTimeout(existing)
-    hideIndicatorTimers.delete(tabId)
-  }
-}
-
-function cancelAllHideIndicators(): void {
-  const tabIds = new Set<number>(activeIndicatorTabs)
-
-  for (const [tabId, timer] of hideIndicatorTimers) {
-    clearTimeout(timer)
-    tabIds.add(tabId)
-  }
-
-  for (const tabId of tabIds) {
-    sendIndicatorMessage(tabId, 'INDICATOR_HIDE')
-  }
-
-  hideIndicatorTimers.clear()
-  activeIndicatorTabs.clear()
-}
-
-// Track which tabs currently have an active indicator, for STOP_AGENT
-const activeIndicatorTabs = new Set<number>()
-
-/**
- * Sends a message to the content script of the given tab.
- * Silently ignores errors (e.g., tab closed, content script not injected).
- */
-function sendIndicatorMessage(tabId: number, type: string): void {
-  chrome.tabs.sendMessage(tabId, { type }, () => {
-    // Suppress "Could not establish connection" errors
-    void chrome.runtime.lastError
-  })
-}
 
 function detachIfIdle(tabId: number): void {
   void cdpSession.detachIfIdle(tabId).catch(() => {
     // Detach is best-effort; tool results should not fail because cleanup did.
-  })
-}
-
-function detachTab(tabId: number): void {
-  void cdpSession.detach(tabId).catch(() => {
-    // Detach is best-effort; agent completion should not fail because cleanup did.
-  })
-}
-
-function sendStoppedError(requestId: string, message: string): void {
-  bridgeClient.send({
-    type: 'tool_error',
-    requestId,
-    error: { message },
   })
 }
 
@@ -140,49 +67,22 @@ const PAGE_TOOLS = new Set([
 
 // Handle incoming messages from the MCP server.
 bridgeClient.onMessage(async (msg) => {
-  // Agent explicitly signals it's done — hide indicators for specified tabs immediately.
-  if (isAgentDoneMessage(msg)) {
-    revokeLoginForms(msg.tabIds)
-    const canceledRequests = activeRequests.cancelForTabs(msg.tabIds)
-    for (const request of canceledRequests) {
-      sendStoppedError(
-        request.requestId,
-        'Tool execution stopped because agent_done was received for this tab',
-      )
-    }
-
-    for (const tabId of msg.tabIds) {
-      cancelHideIndicatorForTab(tabId)
-      activeIndicatorTabs.delete(tabId)
-      sendIndicatorMessage(tabId, 'INDICATOR_HIDE')
-      stopMonitoring(tabId)
-      detachTab(tabId)
-    }
-    return
-  }
-
   if (!isToolCallMessage(msg)) return
 
   const { requestId, tool, args, tabId } = msg
 
-  activeRequests.start(requestId, tabId)
+  activeRequests.start(requestId)
   let resolvedTabId: number | undefined
 
   try {
     // Determine the active tab if no tabId was specified.
     // This can fail if no Chrome window is focused — keep it inside try so
     // the error is returned as tool_error instead of causing a 30s timeout.
+    // Profile tools must work even with no active web tab.
     const profileTool = ['extensions_status', 'extensions_pause', 'extensions_resume'].includes(tool)
     if (!profileTool) {
       resolvedTabId = await resolveTabId(tabId)
-      if (!activeRequests.setResolvedTabId(requestId, resolvedTabId)) {
-        return
-      }
-
-      // Profile tools must work even with no active web tab.
-      cancelHideIndicatorForTab(resolvedTabId)
-      activeIndicatorTabs.add(resolvedTabId)
-      sendIndicatorMessage(resolvedTabId, 'INDICATOR_SHOW')
+      activeRequests.setResolvedTabId(requestId, resolvedTabId)
     }
 
     if (resolvedTabId !== undefined) takeDialogs(resolvedTabId)
@@ -194,18 +94,8 @@ bridgeClient.onMessage(async (msg) => {
       ? { ...handled, content: [...handled.content, { type: 'text' as const, text: `Native dialogs answered: ${dialogs.join('; ')}` }] }
       : handled
 
-    // Check if the tool was stopped by the user
-    if (!activeRequests.isActive(requestId)) {
-      // Already cancelled — do not send result
-      return
-    }
-
     bridgeClient.send({ type: 'tool_result', requestId, result })
   } catch (err) {
-    if (!activeRequests.isActive(requestId)) {
-      // Already cancelled — do not send error
-      return
-    }
     const message = err instanceof Error ? err.message : String(err)
     bridgeClient.send({
       type: 'tool_error',
@@ -213,19 +103,14 @@ bridgeClient.onMessage(async (msg) => {
       error: { message },
     })
   } finally {
-    // Schedule hiding the indicator after a delay, so consecutive tool calls
-    // on the same tab don't cause the border to flicker.
-    const completedRequest = activeRequests.finish(requestId)
-    if (completedRequest !== undefined && resolvedTabId !== undefined) {
-      if (!activeRequests.hasActiveRequestForTab(resolvedTabId)) {
-        scheduleHideIndicator(resolvedTabId)
-        detachIfIdle(resolvedTabId)
-      }
+    activeRequests.finish(requestId)
+    if (resolvedTabId !== undefined && !activeRequests.hasActiveRequestForTab(resolvedTabId)) {
+      detachIfIdle(resolvedTabId)
     }
   }
 })
 
-// Handle messages from content scripts and the options page.
+// Handle messages from the injected login fill script and the options page.
 chrome.runtime.onMessage.addListener(
   (message: unknown, sender, sendResponse) => {
     if (
@@ -255,24 +140,6 @@ chrome.runtime.onMessage.addListener(
         result => sendResponse({ result }),
         (error: unknown) => sendResponse({ error: error instanceof Error ? error.message : String(error) }),
       )
-      return true
-    }
-
-    // -----------------------------------------------------------------------
-    // STOP_AGENT — content script stop button
-    // -----------------------------------------------------------------------
-    if (msgType === 'STOP_AGENT') {
-      revokeLoginForms()
-      const stoppedRequests = activeRequests.cancelAll()
-      for (const request of stoppedRequests) {
-        sendStoppedError(request.requestId, 'Tool execution stopped by user')
-      }
-
-      // Cancel all debounce timers and hide indicators on all active tabs immediately.
-      cancelAllHideIndicators()
-      stopAllMonitoring()
-      void cdpSession.detachAll()
-      sendResponse({ ok: true })
       return true
     }
 

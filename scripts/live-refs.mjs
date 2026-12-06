@@ -366,6 +366,15 @@ const fixture = (req, res) => {
     setTimeout(() => send('<!doctype html><title>Posted</title><p>POSTED</p>'), 1200)
     return
   }
+  if (url.pathname === '/fetch-submit') {
+    // Shaped like Gradescope's page assignment: Submit sits in a fixed footer's
+    // bottom-right corner and saves over fetch before it navigates.
+    send(`<!doctype html><title>Select pages</title><h1>Assign pages</h1>
+    <div style="position:fixed;left:0;right:0;bottom:0;height:44px;display:flex;justify-content:flex-end;align-items:center;padding:0 6px">
+      <button id="submit">Submit</button></div>
+    <script>submit.onclick=()=>fetch('/slow-post?'+Math.random(),{method:'POST'}).then(()=>location.assign('/blank?saved'))</script>`)
+    return
+  }
   if (url.pathname === '/blank') {
     send('<!doctype html><title>Benchmark ready</title><p>Ready</p>')
     return
@@ -1864,6 +1873,15 @@ try {
       await session.close()
     }
   })
+  check('SUBMIT: a click whose request answers late, then navigates, reports the navigation', async () => {
+    const { targetId } = (await tool('browser.open', { url: `${rootUrl}/fetch-submit`, observe: false })).structuredContent
+    try {
+      const clicked = text(await tool('browser.act', { targetId, steps: [{ type: 'click', role: 'button', name: 'Submit' }] }))
+      assert.match(clicked, /→ navigated to \S+\/blank\?saved/, clicked)
+    } finally {
+      await tool('browser.close', { targetId })
+    }
+  })
   check('F: scroll, hit acceptance, scope replacement and text cursor', async () => {
     const opened = (await tool('browser.open', { url: `${rootUrl}/f-contract`, observe: false })).structuredContent
     const targetId = opened.targetId
@@ -2049,7 +2067,7 @@ try {
       }))
     }
 
-    // open default observation + close:true + no "Agent is active" overlay leak.
+    // open default observation + close:true.
     tasks.push(attempt('open default observe and close:true', async () => {
       const started = performance.now()
       const opened = await tool('browser.open', { url: `${rootUrl}/blank?s=2` })
@@ -2061,7 +2079,6 @@ try {
         assert.match(first, /^targetId: \S+  url: /)
         assert.match(first, /StaticText "Ready"/)
         assert.ok(openMs < 2000, `open with first observation took ${openMs}ms`)
-        assert.doesNotMatch(first, /Agent is active/)
         const read = await tool('browser.observe', { targetId, mode: 'text', close: true })
         assert.equal(read.structuredContent.closed, true, text(read))
         assert.match(text(read), /Ready\nclosed /)

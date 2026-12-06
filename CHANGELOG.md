@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- bro no longer draws the "Agent is active" border and toolbar on pages it
+  drives, and its Stop button is gone. The toolbar sat in the bottom-right
+  corner above every page element and caught clicks there, so a click on a
+  control under it, such as Gradescope's Submit button, failed as covered.
+  Without Stop, a running tool or a pending 1Password fill ends only at its
+  timeout or when its tab closes.
 - A change the page pushes while `browser.watch` is still starting is no
   longer dropped. The page latch is installed by the watch's first probe and
   can push before that probe answers; the push found no registered watch, so

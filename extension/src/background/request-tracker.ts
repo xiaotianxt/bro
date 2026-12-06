@@ -1,70 +1,22 @@
-export interface ActiveRequest {
-  requestId: string
-  requestedTabId?: number
-  resolvedTabId?: number
-}
-
+// Tool calls in flight, so a tab's debugger session is detached only once the
+// last call on that tab has finished.
 export class ActiveRequestTracker {
-  private readonly requests = new Map<string, ActiveRequest>()
+  private readonly tabs = new Map<string, number | undefined>()
 
-  start(requestId: string, requestedTabId?: number): ActiveRequest {
-    const request: ActiveRequest = { requestId }
-    if (requestedTabId !== undefined) {
-      request.requestedTabId = requestedTabId
-    }
-    this.requests.set(requestId, request)
-    return request
+  start(requestId: string): void {
+    this.tabs.set(requestId, undefined)
   }
 
-  setResolvedTabId(requestId: string, resolvedTabId: number): boolean {
-    const request = this.requests.get(requestId)
-    if (!request) return false
-    request.resolvedTabId = resolvedTabId
-    return true
+  setResolvedTabId(requestId: string, tabId: number): void {
+    this.tabs.set(requestId, tabId)
   }
 
-  isActive(requestId: string): boolean {
-    return this.requests.has(requestId)
-  }
-
-  finish(requestId: string): ActiveRequest | undefined {
-    const request = this.requests.get(requestId)
-    if (!request) return undefined
-    this.requests.delete(requestId)
-    return request
-  }
-
-  cancelAll(): ActiveRequest[] {
-    const requests = Array.from(this.requests.values())
-    this.requests.clear()
-    return requests
-  }
-
-  cancelForTabs(tabIds: Iterable<number>): ActiveRequest[] {
-    const tabSet = new Set(tabIds)
-    const canceled: ActiveRequest[] = []
-
-    for (const [requestId, request] of this.requests) {
-      const matchesResolved =
-        request.resolvedTabId !== undefined &&
-        tabSet.has(request.resolvedTabId)
-      const matchesRequested =
-        request.requestedTabId !== undefined &&
-        tabSet.has(request.requestedTabId)
-
-      if (matchesResolved || matchesRequested) {
-        canceled.push(request)
-        this.requests.delete(requestId)
-      }
-    }
-
-    return canceled
+  finish(requestId: string): void {
+    this.tabs.delete(requestId)
   }
 
   hasActiveRequestForTab(tabId: number): boolean {
-    for (const request of this.requests.values()) {
-      if (request.resolvedTabId === tabId) return true
-    }
+    for (const id of this.tabs.values()) if (id === tabId) return true
     return false
   }
 }

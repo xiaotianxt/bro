@@ -19,10 +19,6 @@ export default defineConfig({
     rollupOptions: {
       input: {
         'service-worker': resolve(root, 'src/background/service-worker.ts'),
-        'content/visual-indicator': resolve(
-          root,
-          'src/content/visual-indicator.ts',
-        ),
         options: resolve(root, 'src/options/options.ts'),
       },
       output: {
@@ -34,7 +30,7 @@ export default defineConfig({
         // Use ES module format for the service worker (required by MV3)
         format: 'es',
         // Prevent Rollup from creating shared chunks across entry points
-        // so each content script / service worker is self-contained
+        // so each entry is self-contained
         manualChunks: undefined,
       },
     },

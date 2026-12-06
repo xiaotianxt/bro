@@ -37,7 +37,6 @@ export const BridgeMessageType = {
   CONNECTED: 'connected',
   TOOL_CALL: 'tool_call',
   PING: 'ping',
-  AGENT_DONE: 'agent_done',
   RELOAD_EXTENSION: 'reload_extension',
 } as const
 
@@ -131,11 +130,6 @@ export type PingMessage = {
   type: 'ping'
 }
 
-export type AgentDoneMessage = {
-  type: 'agent_done'
-  tabIds: number[]
-}
-
 export type ReloadExtensionMessage = {
   type: 'reload_extension'
 }
@@ -144,7 +138,6 @@ export type ServerToExtensionMessage =
   | ConnectedMessage
   | ToolCallMessage
   | PingMessage
-  | AgentDoneMessage
   | ReloadExtensionMessage
 
 // ---------------------------------------------------------------------------
@@ -215,12 +208,6 @@ export function isPingMessage(
   return msg.type === BridgeMessageType.PING
 }
 
-export function isAgentDoneMessage(
-  msg: ServerToExtensionMessage,
-): msg is AgentDoneMessage {
-  return msg.type === BridgeMessageType.AGENT_DONE
-}
-
 // ---------------------------------------------------------------------------
 // Runtime validation helpers
 // ---------------------------------------------------------------------------
@@ -284,13 +271,6 @@ export function parseServerMessage(raw: string): ServerToExtensionMessage {
       return parsed as ToolCallMessage
     case BridgeMessageType.PING:
       return { type: 'ping' }
-    case BridgeMessageType.AGENT_DONE: {
-      const tabIds = (parsed['tabIds'] as unknown)
-      if (!Array.isArray(tabIds) || !tabIds.every((id) => typeof id === 'number')) {
-        throw new Error('agent_done requires a "tabIds" array of numbers')
-      }
-      return { type: 'agent_done', tabIds: tabIds as number[] }
-    }
     case BridgeMessageType.RELOAD_EXTENSION:
       return { type: 'reload_extension' }
     default:

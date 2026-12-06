@@ -31,13 +31,6 @@
     "nativeMessaging"
   ],
   "host_permissions": ["<all_urls>"],
-  "content_scripts": [
-    {
-      "js": ["content/visual-indicator.js"],
-      "matches": ["<all_urls>"],
-      "run_at": "document_idle"
-    }
-  ],
   "options_page": "options.html",
   "icons": {
     "16": "icon16.png",

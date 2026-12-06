@@ -23,14 +23,13 @@ interface LoginState {
 const forms = new Map<number, { documentId: string; formToken: string; nonce?: string }>()
 let generation = 0
 
-export function revokeLoginForms(tabIds?: number[]): void {
+export function revokeLoginForm(tabId: number): void {
   generation++
-  if (tabIds) { for (const tabId of tabIds) forms.delete(tabId) }
-  else forms.clear()
+  forms.delete(tabId)
 }
 
 // Called at execution time by the isolated script, not at secret retrieval time.
-// Stop revokes an authorization that has not yet been consumed. A mutation that
+// Closing the tab revokes an authorization that has not yet been consumed. A mutation that
 // already received authorization may be in progress; cancellation is not undo.
 export function authorizeLoginFill(tabId: number, documentId: string, token: unknown, nonce: unknown): boolean {
   const form = forms.get(tabId)

@@ -887,7 +887,8 @@ const normalize = (value: unknown) => String(value ?? '').trim().replace(/\s+/g,
 // frame is named (a watch's target frame). Roles
 // and names come from the same AX tree observe prints. An exact accessible
 // name wins; otherwise a unique substring match. Ambiguity fails instead of
-// guessing, and so does a near-miss role: the error names the roles found.
+// guessing, and so does a near-miss role: when the role has no match, the
+// error names the roles found.
 export async function resolveNamed(tabId: number, role: string, name: string, frameId?: string): Promise<string> {
   const { main, nodes } = await mainTree(tabId, frameId)
   const wanted = normalize(name)

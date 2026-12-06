@@ -223,7 +223,7 @@ function scheduleNetworkIdleStop(tabId: number, timeoutMs: number): void {
 
 function formatNetworkTimeoutNotice(timeoutMs: number): string {
   if (timeoutMs === 0) {
-    return 'Network monitoring will remain active until agent_done, Stop, tab close, or extension reload.'
+    return 'Network monitoring will remain active until the tab closes or the extension reloads.'
   }
 
   return `Network monitoring will auto-stop after ${Math.round(timeoutMs / 1000)}s idle.`
@@ -473,12 +473,6 @@ function stopNetworkMonitoring(tabId: number): void {
 
 export function stopMonitoring(tabId: number): void {
   cleanupTab(tabId)
-}
-
-export function stopAllMonitoring(): void {
-  for (const tabId of Array.from(monitoringEnabled.keys())) {
-    cleanupTab(tabId)
-  }
 }
 
 // Listen for tab close to clean up

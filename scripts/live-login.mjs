@@ -102,7 +102,6 @@ try {
 import { readFileSync, appendFileSync } from 'node:fs';
 const mode=readFileSync(process.env.BRO_TEST_MODE,'utf8');
 appendFileSync(process.env.BRO_TEST_CALLS,JSON.stringify(process.argv.slice(2))+'\\n');
-if(mode==='delayed' && process.argv.includes('get')) await new Promise(r=>setTimeout(r,1200));
 if(mode==='failure'){console.error(process.env.BRO_TEST_SECRET);console.log(process.env.BRO_TEST_SECRET);process.exit(1)}
 const item={id:'${itemId}',vault:{id:'${vaultId}'},title:'Synthetic login',category:'LOGIN',urls:[{href:mode==='mismatch'?'https://wrong.invalid':process.env.BRO_TEST_ORIGIN}]};
 if(process.argv.includes('get'))item.fields=[{id:'username',value:process.env.BRO_TEST_USERNAME},{id:'password',value:process.env.BRO_TEST_SECRET}];
@@ -188,16 +187,6 @@ console.log(JSON.stringify(process.argv.includes('list')?[item]:item));
   await setFixture(`globalThis.__broLoginState.expiresAt=0`)
   assert.equal((await tool('onepassword_fill_login', args(), true)).error, true)
   form = await inspect()
-  const beforeCalls = (await readFile(join(dir, 'provider-calls'), 'utf8')).length
-  await writeFile(mode, 'delayed')
-  const pendingFill = tool('onepassword_fill_login', args(), true)
-  await wait(async () => (await readFile(join(dir, 'provider-calls'), 'utf8')).length > beforeCalls, 'provider wait began')
-  await evaluate(optionsSession, 'chrome.runtime.sendMessage({type:"STOP_AGENT"})')
-  assert.equal((await pendingFill).error, true)
-  const empty = await evaluate(workerSession, `chrome.scripting.executeScript({target:{tabId:${tabId}},func:()=>[...document.querySelectorAll('input')].every(e=>e.value==='')}).then(r=>r[0].result)`)
-  assert.equal(empty, true, 'Stop during provider authorization must prevent later fill')
-  await writeFile(mode, 'normal')
-  form = await inspect()
   await setFixture(`document.querySelector('#pass').replaceWith(document.querySelector('#pass').cloneNode())`)
   assert.equal((await tool('onepassword_fill_login', args(), true)).error, true)
   form = await inspect()
@@ -217,7 +206,7 @@ console.log(JSON.stringify(process.argv.includes('list')?[item]:item));
   assert.ok(submittedCorrectly, 'fixture server must verify exact credentials')
   assert.equal((await tool('extensions_status', { browserId })).json().pause, null)
   console.log('PASS exact-origin candidates and remembered-account inspect; private fill works beside a protected iframe without extension pause')
-  console.log('PASS provider/origin failure, changed document/element, autocomplete tokens, nonempty field and replay rejected; Stop during provider wait prevented fill')
+  console.log('PASS provider/origin failure, changed document/element, autocomplete tokens, nonempty field and replay rejected')
   console.log('PASS zero automatic submits; server verified one explicitly submitted test login')
   await evaluate(workerSession, `chrome.tabs.remove(${tabId})`)
   await client.close(); client = undefined

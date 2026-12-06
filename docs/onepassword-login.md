@@ -86,10 +86,10 @@ the public MCP catalog and rejected as public tool calls.
 Before mutation the extension checks the exact document, origin, original DOM
 node identities, expiry, visibility, input types, and empty values. OTP and
 new-password autocomplete tokens are rejected, including section prefixes.
-The background owns a one-shot fill authorization; Stop, agent completion and
-tab removal revoke it. An isolated script must acquire it at execution time,
-so Stop during a delayed CLI read cannot trigger a later fill. A mutation that
-already acquired authorization may be in progress: cancellation is not undo.
+The background owns a one-shot fill authorization; closing the tab revokes it.
+An isolated script must acquire it at execution time, so a fill whose tab
+closed during a delayed CLI read does not land. There is no in-page Stop: a
+running fill ends only with its tab or its timeout.
 No automatic foreground fallback or retry is used if a frozen tab cannot run.
 
 Connection-bound dispatch/replies prevent a replacement or different browser
@@ -132,7 +132,7 @@ An isolated Chrome profile and local HTTP fixture verify:
   select produce `hiddenFields`, `accountSwitchers` and a `hint`.
 - Provider failure (including canaries in stdout/stderr) does not expose output.
 - Changed document/DOM node, tokenized new-password, expired and nonempty fields fail.
-- Stop during delayed provider retrieval leaves the form empty; consumed tokens refuse replay.
+- Consumed tokens refuse replay.
 - No automatic submit; the local server verifies the exact synthetic credentials
   on the one explicitly submitted request, returning only a match result.
 - Synthetic canaries are absent from captured public requests/results and the
@@ -142,7 +142,7 @@ An isolated Chrome profile and local HTTP fixture verify:
 Go unit tests in `internal/credentials` additionally check registrable-domain
 matching (public and private suffixes, ports, schemes, bare hosts), canonical
 origins, exact-origin preference, and fixed error projection. An independent source review found
-and drove the Stop-during-provider and autocomplete-token fixes.
+and drove the autocomplete-token fix.
 
 **Real-provider status:** on the development machine, `op 2.40.0` help confirmed
 list/get/read behavior, but authentication was not ready and a scoped PNC-related

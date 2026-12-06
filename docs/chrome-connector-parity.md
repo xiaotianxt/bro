@@ -37,7 +37,7 @@ clear keep/close intent. Bro now exposes equivalent primitives:
 | Screenshots / low-level input | Yes | Yes: `computer` screenshot/input | Yes |
 | Console/network diagnostics | Available through browser APIs | Yes: `read_console_messages`, `read_network_requests`, `browser.network.capture` | Yes |
 | File upload | Yes | Yes: `file_upload` (local paths via the visible control, coordinate, or drop) | Yes |
-| User-visible stop/indicator | Yes | Yes | Yes |
+| User-visible stop/indicator | Yes | Yes | No: removed, because its toolbar covered page controls such as a bottom-right Submit button |
 | Avoid reading cookies/password stores | Required safety rule | Required safety rule | Required safety rule |
 
 ## Remaining Gaps
