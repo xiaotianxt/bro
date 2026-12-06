@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.3.2
 
 - bro no longer draws the "Agent is active" border and toolbar on pages it
   drives, and its Stop button is gone. The toolbar sat in the bottom-right
@@ -12,6 +12,10 @@
   longer dropped. The page latch is installed by the watch's first probe and
   can push before that probe answers; the push found no registered watch, so
   the change waited for the next heartbeat (5 s by default).
+- The server's MCP instructions name the 1Password sign-in route. Clients that
+  defer tool schemas show agents only tool names, so agents did not learn that
+  `onepassword_fill_login` fills a password without exposing it, and handed
+  sign-in back to the user.
 
 ## 2.3.1
 
