@@ -2391,12 +2391,14 @@ try {
   check('G: observe rereads once when the document changes mid-read', async () => {
     const opened = (await tool('browser.open', { url: `${rootUrl}/g-churn`, observe: false })).structuredContent
     const targetId = opened.targetId
+    // Cleared in finally too: a failed assertion must not leave the loop calling
+    // tools forever, which keeps the harness process alive after the suite ends.
+    let pinging = true
     try {
       await tool('browser.act', { targetId, steps: [{ type: 'evaluate', code: "(()=>{document.querySelector('#f').src='/g-held-frame';return 1})()" }] })
       await waitUntil(() => heldFrame, 'held iframe navigation')
       const started = performance.now()
       const pingLats = []
-      let pinging = true
       const pingLoop = (async () => {
         while (pinging) {
           const p0 = performance.now()
@@ -2440,6 +2442,7 @@ try {
       assert.ok(next.includes(`"Row ${lastRow + 1}"`), `cursor=${cursor} missed Row ${lastRow + 1}:\n${next.slice(0, 400)}`)
       assert.ok(!next.includes(`"Row ${lastRow}"`), `cursor=${cursor} repeated Row ${lastRow}`)
     } finally {
+      pinging = false
       heldFrame?.end('')
       heldFrame = undefined
       await tool('browser.close', { targetId })
