@@ -18,7 +18,7 @@ The bearer token is read directly from `~/.bro/settings.json`. It is not copied 
 Install the tagged bro repository as a Pi package:
 
 ```bash
-pi install git:github.com/xiaotianxt/bro@v2.3.2
+pi install git:github.com/xiaotianxt/bro@v2.4.0
 ```
 
 For development from a checkout:

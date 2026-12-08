@@ -81,7 +81,7 @@ version by itself.
 For native bro tools in Pi, install the bro-owned adapter and reload Pi:
 
 ```bash
-pi install git:github.com/xiaotianxt/bro@v2.3.2
+pi install git:github.com/xiaotianxt/bro@v2.4.0
 ```
 
 Install the optional Codex/agent skill for bro-specific browser workflows:
