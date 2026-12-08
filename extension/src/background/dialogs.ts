@@ -62,7 +62,7 @@ export async function withFileChooser(
   action: () => Promise<unknown>,
   timeoutMs: number,
 ): Promise<FileChooser | undefined> {
-  if (chooserWaiters.has(tabId)) throw new Error('Another file_upload on this tab is waiting for a file chooser')
+  if (chooserWaiters.has(tabId)) throw new Error('Another upload on this tab is waiting for a file chooser')
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     const opened = new Promise<FileChooser>((resolve) => chooserWaiters.set(tabId, resolve))
@@ -86,7 +86,7 @@ export function installDialogAnswers(): void {
       waiter({ sessionId, backendNodeId, mode })
       return
     }
-    record(tabId, `file chooser cancelled (bro never opens the OS picker); to choose files, use a browser.act upload step or file_upload on the control you clicked`)
+    record(tabId, `file chooser cancelled (bro never opens the OS picker); to choose files, use a browser.act upload step on the control you clicked`)
   })
 }
 

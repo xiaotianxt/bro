@@ -290,14 +290,13 @@ then returning a structured `evaluate` result. It keeps the repeated workflow in
 one MCP call with bounded per-URL timeouts and cleanup, instead of requiring the
 agent to open, act on, and close many separate targets.
 
-Raw browser primitives such as `tabs_create`, `tabs_close`, `read_page`,
-`frames_list`, `javascript_tool`, and `computer` remain available for
-lower-level work. Ref click/scroll and real `computer` input temporarily
-emulate page focus without selecting a tab or focusing its window; emulation
-is cleared before returning. Use `tabs_activate` only when a task genuinely
-needs physical foreground interaction. See
-[Input focus](docs/input-focus.md) for lifecycle and visibility semantics.
-Use `frames_list` frame IDs with frame-aware flow steps for iframe interaction.
+Everything a target does goes through these tools: navigation and script
+evaluation are `browser.act` steps, and `browser.observe` lists frame IDs for
+frame-aware steps. Besides them, `computer` takes screenshots and real pointer
+and key input. Ref click/scroll and `computer` input temporarily emulate page
+focus without selecting a tab or focusing its window; emulation is cleared
+before returning. See [Input focus](docs/input-focus.md) for lifecycle and
+visibility semantics.
 
 Extraction defaults are intentionally compact for agent workflows:
 

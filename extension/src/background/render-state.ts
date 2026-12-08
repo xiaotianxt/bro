@@ -50,7 +50,7 @@ export async function stalledState(tabId: number): Promise<'frozen' | 'discarded
 /** Why a frozen or discarded tab does not respond, and what the caller can do. */
 export function unresponsive(tabId: number, state: 'frozen' | 'discarded'): string {
   return state === 'frozen'
-    ? `tab ${tabId} is frozen by Chrome and did not resume: Chrome runs nothing in a background tab it froze. Activate the tab (tabs_activate) or reopen its URL.`
+    ? `tab ${tabId} is frozen by Chrome and did not resume: Chrome runs nothing in a background tab it froze. Switch to the tab or reopen its URL.`
     : `tab ${tabId} is discarded: Chrome unloaded its page. Navigate or reload it before acting on it.`
 }
 

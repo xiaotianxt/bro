@@ -10,7 +10,7 @@ const ERROR_MAX_BYTES = 4_096;
 const ERROR_MAX_LINES = 100;
 const MAX_IMAGES = 4;
 
-const PI_SESSION_TOOLS = new Set(["tabs_context", "tabs_create", "session_name", "tabs_finalize"]);
+const PI_SESSION_TOOLS = new Set(["tabs_context", "session_name", "tabs_finalize"]);
 
 export interface BroSessionDescriptor {
   id?: string;
@@ -90,19 +90,17 @@ export function buildBroCatalog(
 }
 
 const CAPABILITY_ALIASES: Record<string, string[]> = {
-  interaction: ["interact", "interaction", "multi-step", "click", "wait for", "page action", "form workflow"],
+  // Refs, frames, uploads and page JavaScript are browser.act steps.
+  interaction: ["interact", "interaction", "multi-step", "click", "wait for", "page action", "form workflow",
+    "accessibility", "refid", "element reference", "shadow dom", "shadow", "iframe", "child frame", "frame",
+    "upload", "file input", "javascript", "evaluate"],
   tabs: ["existing tab", "browser tab", "claim tab", "tabs"],
-  accessibility: ["accessibility", "refid", "element reference", "shadow dom", "shadow"],
-  frames: ["iframe", "child frame", "frame"],
   login: ["login", "credential", "1password", "password manager", "autofill"],
   extensions: ["cdp extension recovery", "cdp attach", "cdp_foreign_extension", "extension pause", "extensions_pause", "extensions_status", "extensions_resume", "debugger_diagnose", "password manager", "1password"],
   console: ["console", "page error", "javascript error", "logs"],
   network: ["network", "request body", "response body", "http request"],
   visual: ["visual", "canvas", "screenshot", "coordinate", "drag"],
-  upload: ["upload", "file input"],
   userscripts: ["user script", "userscript", "persistent script", "persistent automation"],
-  shortcuts: ["shortcut", "keyboard command"],
-  advanced: ["raw javascript", "resize window", "advanced browser"],
 };
 
 export function searchBroCatalog(

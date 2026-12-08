@@ -508,7 +508,7 @@ func (w *watch) apply(p probeResult, target watchTarget, now time.Time) {
 	case "frozen":
 		if w.tab != "frozen" {
 			w.tab = "frozen"
-			w.emit(WatchEvent{Type: "tab", State: "frozen", Error: fmt.Sprintf("tab %d is frozen: Chrome runs nothing in it until it unfreezes; activate it (tabs_activate) to resume", w.tabID)})
+			w.emit(WatchEvent{Type: "tab", State: "frozen", Error: fmt.Sprintf("tab %d is frozen: Chrome runs nothing in it until it unfreezes; it resumes when the user switches to it", w.tabID)})
 		}
 		return
 	}

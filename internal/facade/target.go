@@ -184,8 +184,9 @@ func (f *Facade) Act(ctx context.Context, args map[string]any) (map[string]any, 
 	if err != nil {
 		return nil, err
 	}
-	if len(steps) == 0 || len(steps) > 32 {
-		return nil, invalid("act requires 1–32 ordered steps")
+	// No steps with close:true is a close: agents end a flow that way.
+	if (len(steps) == 0 && !a.Close) || len(steps) > 32 {
+		return nil, invalid("act requires 1–32 ordered steps, or none with close:true")
 	}
 	for i, st := range steps {
 		if steps[i], err = st.withinCeiling(); err != nil {
@@ -203,7 +204,7 @@ func (f *Facade) Act(ctx context.Context, args map[string]any) (map[string]any, 
 				return nil, invalid("frameId must be nonempty")
 			}
 		case stepCSSClick, stepCSSFill, stepCSSSelect, stepReadText:
-			return nil, invalid("act targets elements by refId or role + name: navigate/evaluate/wait/observe and click/fill/select/check/press/scroll; use evaluate for explicit synthetic operations")
+			return nil, invalid("act targets elements by refId or name (role optional): navigate/evaluate/wait/observe and click/fill/select/check/press/scroll; use evaluate for explicit synthetic operations")
 		}
 	}
 	s, err := f.settled(ctx, *a.TargetID)
@@ -215,7 +216,7 @@ func (f *Facade) Act(ctx context.Context, args map[string]any) (map[string]any, 
 		return nil, err
 	}
 	// A failed step keeps the target open: the caller may want to retry.
-	if a.Close && value["status"] != "failed" {
+	if a.Close && value["status"] != "failed" && value["closed"] != true {
 		if err := f.closeAfter(ctx, value); err != nil {
 			return nil, err
 		}
@@ -250,11 +251,12 @@ func (f *Facade) actSteps(ctx context.Context, s session, steps []step) (map[str
 	for _, st := range steps {
 		armedDialogs = armedDialogs || st.kind == stepDialog
 	}
+	pageClosed := false
 	for i, st := range steps {
 		value, err := f.runStep(ctx, s, st, actObserveMaxChars, true)
 		if err != nil {
 			entry := st.label()
-			entry["error"] = stepError(err)
+			entry["error"] = err.Error()
 			results = append(results, entry)
 			stoppedAt = &i
 			break
@@ -263,8 +265,21 @@ func (f *Facade) actSteps(ctx context.Context, s session, steps []step) (map[str
 			s.URL = st.url
 		}
 		results = append(results, st.slim(value))
+		// The page closed its own tab (a popup's Save): the target is gone, and
+		// the steps after this one have nothing to run on.
+		if changes, _ := value["changes"].(map[string]any); changes["tabClosed"] == true {
+			f.remove(s.ID)
+			pageClosed = true
+			if next := i + 1; next < len(steps) {
+				entry := steps[next].label()
+				entry["error"] = "the page closed its tab before this step"
+				results = append(results, entry)
+				stoppedAt = &next
+			}
+			break
+		}
 	}
-	if armedDialogs {
+	if armedDialogs && !pageClosed {
 		r, err := f.dispatch(ctx, "dialog_answer", map[string]any{"disarm": true}, s.TabID, s.Browser)
 		if err != nil {
 			return nil, err
@@ -274,6 +289,9 @@ func (f *Facade) actSteps(ctx context.Context, s session, steps []step) (map[str
 		}
 	}
 	value := map[string]any{"targetId": s.ID, "status": "ok", "results": results}
+	if pageClosed {
+		value["closed"] = true
+	}
 	if stoppedAt != nil {
 		value["status"] = "failed"
 		value["stoppedAt"] = *stoppedAt

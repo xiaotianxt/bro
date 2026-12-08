@@ -27,16 +27,16 @@ clear keep/close intent. Bro now exposes equivalent primitives:
 | Inspect already-open tabs | Yes | Yes: `tabs_context` | Yes |
 | Claim an existing user tab | Yes: `claimTab` | Partial: operate by `tabId`, no lifecycle marker | Yes: `browser.attach` |
 | Name an automation session | Yes: `nameSession` | Partial: MCP tab groups used raw `sessionId` | Yes: `session_name` updates session state and tab group title |
-| Create task-owned tabs | Yes | Yes: `tabs_create`, facade tools | Yes, with optional `sessionId` ownership tracking |
+| Create task-owned tabs | Yes | Yes: `tabs_create`, facade tools | Yes: `browser.open`, with optional `ownerSessionId` ownership tracking |
 | Finalize tab lifecycle | Yes: `tabs.finalize({ keep })` | Partial: close individual tabs | Yes: `tabs_finalize` closes owned tabs unless kept |
 | Batch extract independent URLs | Not a primary surface | Yes | Yes |
 | Batch run same flow on many URLs | Not a primary surface | Yes | Yes |
 | Bounded concurrency | Not a primary surface | Yes, default 6 and max 16 | Yes |
 | DOM text extraction facade | Yes via page APIs | Yes: `browser.extract` | Yes |
-| Accessibility tree | Yes | Yes: `read_page` and extract fallback | Yes |
+| Accessibility tree | Yes | Yes: `read_page` and extract fallback | Yes: `browser.observe` |
 | Screenshots / low-level input | Yes | Yes: `computer` screenshot/input | Yes |
-| Console/network diagnostics | Available through browser APIs | Yes: `read_console_messages`, `read_network_requests`, `browser.network.capture` | Yes |
-| File upload | Yes | Yes: `file_upload` (local paths via the visible control, coordinate, or drop) | Yes |
+| Console/network diagnostics | Available through browser APIs | Yes: `read_console_messages`, `read_network_requests`, `browser.network.capture` | Yes: `browser.console.capture`, `browser.network.capture` |
+| File upload | Yes | Yes: `file_upload` (local paths via the visible control, coordinate, or drop) | Yes: the `browser.act` `upload` step (the visible control, or drop) |
 | User-visible stop/indicator | Yes | Yes | No: removed, because its toolbar covered page controls such as a bottom-right Submit button |
 | Avoid reading cookies/password stores | Required safety rule | Required safety rule | Required safety rule |
 
@@ -62,7 +62,7 @@ browser work against real logged-in pages.
 Use a stable `sessionId` for any multi-tab task.
 
 1. Call `session_name` with a human-readable name.
-2. Use `tabs_create` with that `sessionId` for task-owned tabs.
+2. Use `browser.open` with that `ownerSessionId` for task-owned tabs.
 3. Use `browser.attach` for user-opened tabs; bro never closes an attached tab.
 4. Call `tabs_finalize` once at the end. It closes owned tabs not listed in
    `keep` and clears session tracking state.

@@ -82,7 +82,7 @@ listed. A text line that repeats its parent's name is omitted.
 - `upload` (`paths`, optional `drop`) — by `refId` or `role` + `name`: gives
   absolute local files to the control a user clicks to pick them (an upload
   button, a drop zone, or the file input itself, which observes as a button),
-  as `file_upload` does; no OS dialog opens. Paths are checked before any step
+  bro catches the file chooser it opens, so no OS dialog appears. Paths are checked before any step
   runs. `drop: true` drags them onto drop-only zones
 - `observe` — same options as `browser.observe`; default `maxChars` 3000; if
   its `refId` scope was replaced, it observes the page and says so

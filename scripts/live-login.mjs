@@ -149,7 +149,9 @@ console.log(JSON.stringify(process.argv.includes('list')?[item]:item));
   // The login tools need only a tab id.
   const tabId = await evaluate(workerSession, `new Promise(r=>chrome.tabs.create({url:${JSON.stringify(origin)},active:false},t=>chrome.tabs.onUpdated.addListener(function l(id,c){if(id===t.id&&c.status==='complete'){chrome.tabs.onUpdated.removeListener(l);r(t.id)}})))`)
   // bro removes the protected iframe from the page instead of failing CDP.
-  assert.equal(JSON.parse((await tool('javascript_tool', { tabId, code: 'location.origin' })).text), origin)
+  const { targetId } = (await tool('browser.attach', { browserId, tabId, observe: false })).json()
+  assert.match((await tool('browser.act', { targetId, steps: [{ type: 'evaluate', code: 'location.origin' }] })).text, new RegExp(`evaluated: "?${origin}`))
+  await tool('browser.close', { targetId })
   const inspect = async () => (await tool('login_form_inspect', { browserId, tabId })).json()
   let form = await inspect()
   assert.equal(form.fields.length, 2)

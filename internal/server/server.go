@@ -260,7 +260,7 @@ func (s *session) call(ctx context.Context, req *mcp.CallToolRequest) (*mcp.Call
 	}()
 	route := catalog.RouteFor(name)
 	switch route {
-	case catalog.Observe, catalog.Act, catalog.Click, catalog.Fill, catalog.Press:
+	case catalog.Observe, catalog.Act, catalog.Click, catalog.Fill, catalog.Press, catalog.Close:
 		if _, ok := args["targetId"]; !ok {
 			s.mu.Lock()
 			last := s.last
@@ -320,14 +320,14 @@ func (s *session) call(ctx context.Context, req *mcp.CallToolRequest) (*mcp.Call
 	case catalog.Press:
 		return s.targeted(rendered(facade.RenderAct)(f.Step(ctx, "press", args))), nil
 	case catalog.Close:
-		return facadeResult(f.Close(ctx, args)), nil
+		value, err := f.Close(ctx, args)
+		// A failed close keeps its target for a retry but does not make it the default.
+		if err == nil && (value["closed"] == true || value["released"] == true) {
+			s.track(value)
+		}
+		return facadeResult(value, err), nil
 	case catalog.Watch:
 		return facadeResult(f.Watch(ctx, args)), nil
-	case catalog.FileUpload:
-		if err := resolveUploadPaths(args); err != nil {
-			return toolError(err.Error()), nil
-		}
-		return s.forward(ctx, name, args, true), nil
 	case catalog.ForwardTab:
 		return s.forward(ctx, name, args, true), nil
 	default:
@@ -337,13 +337,18 @@ func (s *session) call(ctx context.Context, req *mcp.CallToolRequest) (*mcp.Call
 
 // targeted records the target a call reported as this session's default.
 func (s *session) targeted(r *mcp.CallToolResult) *mcp.CallToolResult {
-	value, ok := r.StructuredContent.(map[string]any)
-	if !ok {
-		return r
+	if value, ok := r.StructuredContent.(map[string]any); ok {
+		s.track(value)
 	}
+	return r
+}
+
+// track makes the target a result reports this session's default, or clears
+// the default when the result closed or released it.
+func (s *session) track(value map[string]any) {
 	target, ok := value["targetId"].(string)
 	if !ok {
-		return r
+		return
 	}
 	// A closed or released target can no longer be the default.
 	closed := value["closed"] == true || value["released"] == true
@@ -354,7 +359,6 @@ func (s *session) targeted(r *mcp.CallToolResult) *mcp.CallToolResult {
 	} else if s.last == target {
 		s.last = ""
 	}
-	return r
 }
 
 func (s *session) browsersContext() *mcp.CallToolResult {
@@ -446,25 +450,4 @@ func loginResult(value any, err error) *mcp.CallToolResult {
 		return toolError(err.Error())
 	}
 	return structured(value, false)
-}
-
-func resolveUploadPaths(args map[string]any) error {
-	raw, ok := args["paths"].([]any)
-	if !ok || len(raw) == 0 {
-		return errors.New("file_upload requires paths: a non-empty array of absolute local file paths")
-	}
-	paths := make([]any, len(raw))
-	for i, p := range raw {
-		s, ok := p.(string)
-		if !ok {
-			return errors.New("file_upload.paths must contain strings")
-		}
-		canonical, err := catalog.CanonicalUploadPath("file_upload", s)
-		if err != nil {
-			return err
-		}
-		paths[i] = canonical
-	}
-	args["paths"] = paths
-	return nil
 }

@@ -24,6 +24,10 @@ export interface ChangeReport {
   navigating?: string
   opened?: string[]
   closed?: string[]
+  // The action closed its own tab, as a popup's Save or an OAuth consent does.
+  tabClosed?: boolean
+  // Tabs or popup windows the action opened from this tab.
+  popups?: { tabId: number; url: string }[]
   alerts?: string[]
   // Native dialogs the action opened, with how bro answered them.
   dialogs?: string[]
@@ -238,10 +242,7 @@ async function trackRequests(tabId: number) {
   }
 }
 
-export async function watchChanges<T>(
-  tabId: number,
-  action: () => Promise<T>,
-): Promise<{ result: T; changes: ChangeReport }> {
+export async function watchChanges(tabId: number, action: () => Promise<unknown>): Promise<{ changes: ChangeReport }> {
   const started = Date.now()
   takeDialogs(tabId)
   await inLivePage({
@@ -250,19 +251,39 @@ export async function watchChanges<T>(
     func: startWatch,
   })
   const requests = await trackRequests(tabId)
+  const opened: number[] = []
+  const onCreated = (tab: chrome.tabs.Tab) => {
+    if (tab.openerTabId === tabId && tab.id !== undefined) opened.push(tab.id)
+  }
+  chrome.tabs.onCreated.addListener(onCreated)
   try {
-    return await settle(tabId, started, await action(), requests)
+    try {
+      await action()
+    } catch (error) {
+      // A page can close its own tab inside the handler (window.close on a
+      // popup's Save), before the action's last CDP call returns.
+      if (await chrome.tabs.get(tabId).then(() => true, () => false)) throw error
+      return { changes: withDialogs(tabId, { settledMs: Date.now() - started, quiet: true, tabClosed: true }) }
+    }
+    const settled = await settle(tabId, started, requests)
+    if (opened.length) {
+      const popups = await Promise.all(opened.map((id) => chrome.tabs.get(id).then(
+        (tab) => ({ tabId: id, url: tab.pendingUrl || tab.url || '' }), () => undefined)))
+      const live = popups.filter((p) => p !== undefined)
+      if (live.length) settled.changes = { ...settled.changes, popups: live }
+    }
+    return settled
   } finally {
+    chrome.tabs.onCreated.removeListener(onCreated)
     requests.stop()
   }
 }
 
-async function settle<T>(
+async function settle(
   tabId: number,
   started: number,
-  result: T,
   requests: Awaited<ReturnType<typeof trackRequests>>,
-): Promise<{ result: T; changes: ChangeReport }> {
+): Promise<{ changes: ChangeReport }> {
   const inPage = <A extends unknown[], R>(func: (...args: A) => R, args: A) =>
     inLivePage({ target: { tabId, frameIds: [0] }, world: 'ISOLATED', func, args })
       .then(([frame]) => frame?.result as Awaited<R> | undefined)
@@ -290,17 +311,17 @@ async function settle<T>(
         changes.waitingOn = waitingOn
         changes.quiet = false
       }
-      return { result, changes: withDialogs(tabId, changes) }
+      return { changes: withDialogs(tabId, changes) }
     }
   } catch (error) {
     // A cross-document navigation destroys the watch's world mid-collection.
-    if (!/Frame with ID 0 was removed|document.*(unloaded|changed)|No frame with id/i.test(String(error)))
+    if (!/Frame with ID 0 was removed|document.*(unloaded|changed)|No frame with id|No tab with id/i.test(String(error)))
       throw error
   }
-  // The watched document is gone: the action navigated.
-  const tab = await chrome.tabs.get(tabId)
+  // The watched document is gone: the action navigated or closed its tab.
+  const tab = await chrome.tabs.get(tabId).catch(() => undefined)
+  if (!tab) return { changes: withDialogs(tabId, { settledMs: Date.now() - started, quiet: true, tabClosed: true }) }
   return {
-    result,
     changes: withDialogs(tabId, { settledMs: Date.now() - started, quiet: false, navigated: tab.pendingUrl ?? tab.url ?? '' }),
   }
 }

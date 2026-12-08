@@ -41,7 +41,7 @@ export function installBroPiExtension(
     name: BRO_SEARCH_TOOL_NAME,
     label: "bro: Search Tools",
     description:
-      "Find and enable bro browser tools relevant to a task. Use this for tabs, JavaScript, page interaction, console, network, uploads, shortcuts, user scripts, or diagnostics when the needed bro_* tool is not already active.",
+      "Find and enable bro browser tools relevant to a task. Use this for tabs, page interaction, screenshots, console, network, user scripts, login, or diagnostics when the needed bro_* tool is not already active.",
     promptSnippet: "Find and enable additional bro browser tools on demand",
     promptGuidelines: [
       "Use bro_search_tools when a browser task needs a bro capability that is not currently active.",

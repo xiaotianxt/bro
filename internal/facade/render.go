@@ -123,6 +123,16 @@ func changesLine(kind string, changes any) string {
 	if u, ok := report["navigating"].(string); ok {
 		parts = append(parts, "navigating to "+u)
 	}
+	if popups, ok := report["popups"].([]any); ok {
+		for _, raw := range popups {
+			if p, ok := raw.(map[string]any); ok {
+				parts = append(parts, fmt.Sprintf("opened popup %s (%s)", plain(p["targetId"]), plain(p["url"])))
+			}
+		}
+	}
+	if report["tabClosed"] == true {
+		parts = append(parts, "the page closed its tab")
+	}
 	for _, kv := range [][2]string{{"opened", "opened"}, {"closed", "closed"}, {"alerts", "alert"}, {"dialogs", "dialog"}} {
 		for _, item := range list(kv[0]) {
 			parts = append(parts, kv[1]+" "+item)

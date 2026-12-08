@@ -700,7 +700,7 @@ function setValue(this: Element, value: string, checkable = false): void {
   let desired: string | boolean = value
   let prototype: object
   if (this instanceof win.HTMLInputElement) {
-    if (this.type === 'file') throw new Error('Use file_upload for file inputs')
+    if (this.type === 'file') throw new Error('Use an upload step for file inputs')
     if (this.type === 'checkbox' || this.type === 'radio') {
       if (!['true', 'false', '1', '0', 'on', 'off'].includes(value))
         throw new Error('Checkbox/radio value must be true or false')
@@ -727,7 +727,12 @@ function setValue(this: Element, value: string, checkable = false): void {
     this.textContent = value
     this.dispatchEvent(new Event('input', { bubbles: true, composed: true }))
     return
-  } else throw new Error('Ref is not an editable form control')
+  } else {
+    const role = this.getAttribute('role')
+    if (role === 'combobox' || role === 'listbox' || this.hasAttribute('aria-haspopup'))
+      throw new Error(`Ref is a custom ${role ?? 'popup button'}, not a native form control: click it to open its options, then click the option`)
+    throw new Error('Ref is not an editable form control')
+  }
   const setter = Object.getOwnPropertyDescriptor(prototype, property)?.set
   if (!setter) throw new Error('Native form setter unavailable')
   setter.call(this, desired)
@@ -888,8 +893,15 @@ const normalize = (value: unknown) => String(value ?? '').trim().replace(/\s+/g,
 // and names come from the same AX tree observe prints. An exact accessible
 // name wins; otherwise a unique substring match. Ambiguity fails instead of
 // guessing, and so does a near-miss role: when the role has no match, the
-// error names the roles found.
-export async function resolveNamed(tabId: number, role: string, name: string, frameId?: string): Promise<string> {
+// error names the roles found. Without a role, any interactive role matches.
+// within: DOM ids of the elements a match must sit inside (a dropdown's popup).
+export async function resolveNamed(
+  tabId: number,
+  role: string | undefined,
+  name: string,
+  frameId?: string,
+  within?: string[],
+): Promise<string> {
   const { main, nodes } = await mainTree(tabId, frameId)
   const wanted = normalize(name)
   const visibleMatches = async (withRole: (role: string) => boolean): Promise<AXNode[]> => {
@@ -900,36 +912,58 @@ export async function resolveNamed(tabId: number, role: string, name: string, fr
     const candidates = exact.length ? exact : named.filter((node) => normalize(node.name?.value).includes(wanted))
     const visible: AXNode[] = []
     for (const node of candidates) {
-      const shown = await callNode(tabId, main, node.backendDOMNodeId!, function (this: Element) {
+      const shown = await callNode(tabId, main, node.backendDOMNodeId!, function (this: Element, within: string[] | null) {
+        if (within && !within.some((id) => document.getElementById(id)?.contains(this))) return false
         const r = this.getBoundingClientRect()
         return r.width > 0 && r.height > 0 && getComputedStyle(this).visibility === 'visible'
-      }, [])
+      }, [within ?? null])
       if (shown) visible.push(node)
     }
     return visible
   }
   const describe = (node: AXNode) => `${String(node.role?.value)} ${JSON.stringify(String(node.name?.value ?? ''))}`
-  const visible = await visibleMatches((found) => found === normalize(role))
+  const wantedRole = role === undefined ? undefined : normalize(role)
+  const what = role ?? 'interactive element'
+  const visible = await visibleMatches((found) => (wantedRole === undefined ? INTERACTIVE.has(found) : found === wantedRole))
   if (!visible.length) {
-    const others = await visibleMatches((found) => found !== normalize(role) && INTERACTIVE.has(found))
+    const others = wantedRole === undefined ? [] : await visibleMatches((found) => found !== wantedRole && INTERACTIVE.has(found))
     throw new Error(
       others.length
-        ? `No visible ${role} named "${name}"; visible with other roles: ${others.slice(0, 5).map(describe).join(', ')}`
-        : `No visible ${role} named "${name}"; observe to read current names`,
+        ? `No visible ${what} named "${name}"; visible with other roles: ${others.slice(0, 5).map(describe).join(', ')}`
+        : `No visible ${what} named "${name}"; observe to read current names`,
     )
   }
-  if (visible.length > 1)
+  const refFor = (node: AXNode) => {
+    const target = { frameId: main.id, loaderId: main.loaderId, backendNodeId: node.backendDOMNodeId! }
+    const ref = snapshots.handle(tabId, target)
+    snapshots.publish(tabId, new Map([[ref, target]]))
+    return ref
+  }
+  if (visible.length > 1) {
+    // Each candidate's ref and where it sits, so the caller picks one in its
+    // next call: names alone cannot tell identical controls apart.
+    const parents = new Map<string, AXNode>()
+    for (const node of nodes) for (const child of node.childIds ?? []) parents.set(child, node)
+    const where = (node: AXNode) => {
+      for (let up = parents.get(node.nodeId); up; up = parents.get(up.nodeId)) {
+        const r = normalize(up.role?.value)
+        const label = String(up.name?.value ?? '').trim().replace(/\s+/g, ' ').slice(0, 60)
+        if (r === 'row' || r === 'listitem' || r === 'article') return ` in ${r} ${JSON.stringify(label)}`
+        if (CONTEXT_ROLES.has(r)) return label ? ` in ${r} ${JSON.stringify(label)}` : ` in ${r}`
+      }
+      return ''
+    }
     throw new Error(
-      `${visible.length} visible ${role} elements match "${name}" (${visible
+      `${visible.length} visible ${role === undefined ? 'interactive' : role} elements named "${name}": ${visible
         .slice(0, 5)
-        .map((node) => JSON.stringify(String(node.name?.value ?? '')))
-        .join(', ')}); use the exact name or a ref`,
+        .map((node) => `[${refFor(node)}] ${describe(node)}${where(node)}`)
+        .join(', ')}; act on one by its ref`,
     )
-  const target = { frameId: main.id, loaderId: main.loaderId, backendNodeId: visible[0]!.backendDOMNodeId! }
-  const ref = snapshots.handle(tabId, target)
-  snapshots.publish(tabId, new Map([[ref, target]]))
-  return ref
+  }
+  return refFor(visible[0]!)
 }
+
+const CONTEXT_ROLES = new Set(['banner', 'navigation', 'main', 'contentinfo', 'complementary', 'region', 'form', 'search', 'dialog', 'alertdialog'])
 
 /** The accessible role and name of a ref's node, as observe prints them. */
 export async function describeNode(tabId: number, ref: string): Promise<{ role: string; name: string }> {
@@ -999,20 +1033,93 @@ async function openedControls(
   return moreControls ? { controls: listed, moreControls } : { controls: listed }
 }
 
+// A custom select: a combobox, listbox, or button that pops up a listbox or
+// menu, and is not a native form control. A listbox or expanded control is
+// open; clicking it again would toggle it shut. The others open on click.
+// popup: ids of the element its options live in (aria-controls/aria-owns, or
+// the listbox itself); empty when the page does not say, and options are then
+// matched page-wide.
+type CustomSelect = { open: boolean; popup: string[] }
+async function customSelect(tabId: number, ref: string): Promise<CustomSelect | false> {
+  return withRef(tabId, ref, function (this: Element): CustomSelect | false {
+    if (['INPUT', 'SELECT', 'TEXTAREA'].includes(this.tagName) || (this as HTMLElement).isContentEditable) return false
+    const role = this.getAttribute('role')
+    // A date picker or dialog button pops up something else; false is no popup.
+    const haspopup = this.getAttribute('aria-haspopup')
+    if (role !== 'combobox' && role !== 'listbox' && !['true', 'menu', 'listbox'].includes(haspopup ?? '')) return false
+    const popup = role === 'listbox' && this.id
+      ? [this.id]
+      : [this.getAttribute('aria-controls'), this.getAttribute('aria-owns')].flatMap((v) => v?.split(/\s+/) ?? []).filter(Boolean)
+    return { open: role === 'listbox' || this.getAttribute('aria-expanded') === 'true', popup }
+  })
+}
+
+// fill/select on a custom select does what a person does: open it, then click
+// the option with that name once it is on screen. Popups often render off
+// screen or animate in, so the option is polled until it is clickable. When
+// no such option comes, a popup this opened is closed again with Escape.
+async function selectCustom(tabId: number, ref: string, value: string, select: CustomSelect): Promise<void> {
+  if (!select.open) await clickRef(tabId, ref)
+  const within = select.popup.length ? select.popup : undefined
+  const roles = ['option', 'menuitemradio', 'menuitem']
+  const deadline = Date.now() + 3000
+  for (;;) {
+    let option: string | undefined
+    for (const role of roles) {
+      try {
+        option = await resolveNamed(tabId, role, value, undefined, within)
+        break
+      } catch (error) {
+        if (/elements named/.test(String(error))) throw error
+      }
+    }
+    if (option) {
+      const onScreen = await withRef(tabId, option, function (this: Element) {
+        const r = this.getBoundingClientRect()
+        return r.width > 0 && r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight
+      })
+      if (onScreen) {
+        await clickRef(tabId, option)
+        return
+      }
+    }
+    if (Date.now() > deadline) {
+      const { main, nodes } = await mainTree(tabId)
+      const names: string[] = []
+      for (const node of nodes) {
+        if (node.ignored || node.backendDOMNodeId === undefined || !roles.includes(normalize(node.role?.value))) continue
+        const inside = await callNode(tabId, main, node.backendDOMNodeId, function (this: Element, ids: string[] | null) {
+          return !ids || ids.some((id) => document.getElementById(id)?.contains(this))
+        }, [within ?? null])
+        if (inside) names.push(JSON.stringify(String(node.name?.value ?? '')))
+        if (names.length === 20) break
+      }
+      if (!select.open) await pressKey(tabId, 'Escape')
+      throw new Error(
+        names.length
+          ? `No option named "${value}" in ${ref}; its options: ${names.join(', ')}`
+          : `Opened ${ref} but no options came on screen; observe to read it`,
+      )
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+}
+
 // One act step: resolve the target, act with the same ref tools, and report
 // what visibly changed once the page settles. press goes to the focused
 // element, or focuses its optional target first.
 export async function actElement(tabId: number, raw: unknown): Promise<ToolResult> {
   const args = argsObject(raw)
   const action = stringArg(args, 'action')
-  const targeted = args['refId'] !== undefined || args['role'] !== undefined
+  const targeted = args['refId'] !== undefined || args['name'] !== undefined
   const ref = !targeted
     ? undefined
     : args['refId'] !== undefined
       ? stringArg(args, 'refId')
-      : await resolveNamed(tabId, stringArg(args, 'role'), stringArg(args, 'name'))
+      : await resolveNamed(tabId, args['role'] === undefined ? undefined : stringArg(args, 'role'), stringArg(args, 'name'))
   let act: () => Promise<unknown>
   let files: string[] | undefined
+  const custom = (action === 'fill' || action === 'select') && ref ? await customSelect(tabId, ref) : false
   if (action === 'press') {
     const key = stringArg(args, 'key')
     act = async () => {
@@ -1023,14 +1130,17 @@ export async function actElement(tabId: number, raw: unknown): Promise<ToolResul
       await pressKey(tabId, key)
     }
   } else if (action === 'upload') {
-    if (!ref) throw new Error('act_element upload requires refId or role + name')
+    if (!ref) throw new Error('act_element upload requires refId or name')
     // The server checked paths at its boundary; file_upload owns chooser handling.
     const paths = args['paths'] as string[]
     files = paths.map((path) => path.split(/[\\/]/).pop()!)
     const uploadArgs = { refId: ref, paths, drop: args['drop'] === true }
     act = () => dispatchTool('file_upload', tabId, uploadArgs)
+  } else if (custom && ref) {
+    const value = String(args['value'])
+    act = () => selectCustom(tabId, ref, value, custom)
   } else {
-    if (!ref) throw new Error(`act_element ${action} requires refId or role + name`)
+    if (!ref) throw new Error(`act_element ${action} requires refId or name`)
     const [tool, toolArgs] =
       action === 'click'
         ? ['click_element', { refId: ref }]
@@ -1047,10 +1157,15 @@ export async function actElement(tabId: number, raw: unknown): Promise<ToolResul
   let report = changes
   if (before && changes.opened?.length && !changes.navigated) {
     const controls = await openedControls(tabId, before)
-    // The listed controls already carry the opened layer's text.
     if (controls.controls) {
+      // Controls carry only their own names; the layer's other text (a new
+      // key, an error, a confirmation) stays in added unless the controls
+      // already spell it out.
+      const names = controls.controls.map((c) => /"(.*)"$/.exec(c)?.[1] ?? '').filter(Boolean)
+      const added = (changes.added ?? []).filter((text) => names.reduce((rest, name) => rest.split(name).join(' '), text).trim())
       report = { ...changes, ...controls }
-      delete report.added
+      if (added.length) report.added = added
+      else delete report.added
     }
   }
   return textResult(JSON.stringify(ref ? { refId: ref, ...(files && { files }), changes: report } : { changes: report }))

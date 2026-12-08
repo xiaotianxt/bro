@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -69,9 +70,9 @@ func invalid(format string, args ...any) error {
 // ToolFailedError is an extension tool that reported failure.
 type ToolFailedError struct{ Tool, Message string }
 
-func (e ToolFailedError) Error() string {
-	return fmt.Sprintf("browser tool %s failed: %s", e.Tool, e.Message)
-}
+// Error leaves out Tool: it names an internal extension tool agents cannot
+// call, so naming it sends them looking for it.
+func (e ToolFailedError) Error() string { return strings.TrimPrefix(e.Message, "Error: ") }
 
 // CleanupError is an owned tab that could not be closed; the target stays registered.
 type CleanupError struct {
@@ -87,7 +88,12 @@ func (e CleanupError) Unwrap() error { return e.Err }
 
 type unknownSessionError struct{ id string }
 
-func (e unknownSessionError) Error() string { return "unknown flow session: " + e.id }
+func (e unknownSessionError) Error() string {
+	if _, err := strconv.ParseInt(e.id, 10, 64); err == nil {
+		return fmt.Sprintf("unknown flow session: %s; that looks like a tabId, and targetIds come from browser.open or browser.attach: call browser.attach {tabId: %s}", e.id, e.id)
+	}
+	return "unknown flow session: " + e.id
+}
 
 // session is a registered target.
 type session struct {
@@ -328,13 +334,4 @@ func decode(raw json.RawMessage) any {
 		return nil
 	}
 	return v
-}
-
-// stepError keeps the browser's own message: the step already names its tool.
-func stepError(err error) string {
-	var tf ToolFailedError
-	if errors.As(err, &tf) {
-		return strings.TrimPrefix(tf.Message, "Error: ")
-	}
-	return err.Error()
 }

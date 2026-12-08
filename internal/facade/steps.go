@@ -241,7 +241,7 @@ func parseStep(data json.RawMessage) (step, error) {
 		return step{kind: stepScroll, refID: *r.RefID, direction: direction, amount: amount}, nil
 	case "check":
 		if r.CSS != nil {
-			return step{}, errors.New("check requires a refId or role + name, not css")
+			return step{}, errors.New("check requires a refId or name, not css")
 		}
 		checked := r.Checked == nil || *r.Checked
 		return fromTarget(r, refAction{kind: actCheck, checked: checked})
@@ -250,7 +250,7 @@ func parseStep(data json.RawMessage) (step, error) {
 			return step{}, errors.New("press requires a nonempty key, e.g. Escape")
 		}
 		if r.CSS != nil {
-			return step{}, errors.New("press targets a refId or role + name, not css")
+			return step{}, errors.New("press targets a refId or name, not css")
 		}
 		if r.RefID == nil && r.FrameID == nil && r.Role == nil && r.Name == nil {
 			return step{kind: stepPress, key: *r.Key}, nil
@@ -270,7 +270,7 @@ func parseStep(data json.RawMessage) (step, error) {
 		return step{kind: stepDialog, accept: *r.Accept, promptText: r.PromptText}, nil
 	default: // upload
 		if r.CSS != nil {
-			return step{}, errors.New("upload targets a refId or role + name, not css")
+			return step{}, errors.New("upload targets a refId or name, not css")
 		}
 		if len(r.Paths) == 0 {
 			return step{}, errors.New("upload requires paths: absolute local file paths")
@@ -296,10 +296,16 @@ func fromTarget(r rawStep, action refAction) (step, error) {
 		return step{kind: kind, css: *r.CSS, value: action.value, frameID: r.FrameID}, nil
 	case r.CSS == nil && r.Role == nil && r.Name == nil && nonEmpty(r.RefID) && r.FrameID == nil:
 		return step{kind: stepRef, refID: *r.RefID, action: action}, nil
-	case r.CSS == nil && r.RefID == nil && nonEmpty(r.Role) && nonEmpty(r.Name) && r.FrameID == nil:
-		return step{kind: stepNamed, role: *r.Role, name: *r.Name, action: action}, nil
+	case r.CSS == nil && r.RefID == nil && (r.Role == nil || nonEmpty(r.Role)) && nonEmpty(r.Name) && r.FrameID == nil:
+		// Without a role, the name matches any interactive role: agents name
+		// what they see, and a "button" is often a link in the tree.
+		role := ""
+		if r.Role != nil {
+			role = *r.Role
+		}
+		return step{kind: stepNamed, role: role, name: *r.Name, action: action}, nil
 	}
-	return step{}, errors.New("element steps take exactly one target: nonempty css (optionally with frameId), refId, or role + name (main frame)")
+	return step{}, errors.New("element steps take exactly one target: nonempty css (optionally with frameId), refId, or name with optional role (main frame)")
 }
 
 func parseWait(r rawStep) (step, error) {
@@ -356,7 +362,7 @@ func (s step) label() map[string]any {
 	case stepRef, stepScroll:
 		entry["refId"] = s.refID
 	case stepNamed:
-		entry["target"] = s.role + " " + strconv.Quote(s.name)
+		entry["target"] = strings.TrimSpace(s.role + " " + strconv.Quote(s.name))
 	}
 	if (s.kind == stepRef || s.kind == stepNamed) && s.action.kind == actCheck {
 		entry["checked"] = s.action.checked
@@ -472,7 +478,11 @@ func (f *Facade) runStep(ctx context.Context, s session, st step, observeBudget 
 			return single("form_input", map[string]any{"refId": st.refID, "value": st.action.value})
 		}
 	case stepNamed:
-		return f.actElement(ctx, s, map[string]any{"role": st.role, "name": st.name}, st.action)
+		args := map[string]any{"name": st.name}
+		if st.role != "" {
+			args["role"] = st.role
+		}
+		return f.actElement(ctx, s, args, st.action)
 	case stepScroll:
 		return single("scroll_element", map[string]any{"refId": st.refID, "direction": st.direction, "amount": st.amount})
 	case stepWaitFor:
@@ -549,7 +559,28 @@ func (f *Facade) actElement(ctx context.Context, s session, args map[string]any,
 	if json.Unmarshal([]byte(text), &report) != nil || report == nil {
 		return nil, ToolFailedError{"act_element", "unexpected act_element result: " + text}
 	}
+	f.registerPopups(s, report)
 	return report, nil
+}
+
+// registerPopups makes each tab the action opened a target, so the caller acts
+// on a popup with the targetId in the change report instead of searching tabs.
+// The page that opened it owns it: close releases it and leaves it open.
+func (f *Facade) registerPopups(opener session, report map[string]any) {
+	changes, _ := report["changes"].(map[string]any)
+	popups, _ := changes["popups"].([]any)
+	for i, raw := range popups {
+		p, _ := raw.(map[string]any)
+		tabID, ok := p["tabId"].(float64)
+		if !ok {
+			continue
+		}
+		url, _ := p["url"].(string)
+		// Not loaded yet: its first act or observe settles it, as after browser.open.
+		s := session{ID: newTargetID(), TabID: int64(tabID), Browser: opener.Browser, URL: url, ReadyPending: true}
+		f.store(s)
+		popups[i] = map[string]any{"targetId": s.ID, "tabId": s.TabID, "url": url}
+	}
 }
 
 // waitFor waits until the condition holds or the timeout passes. Text

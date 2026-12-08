@@ -135,13 +135,13 @@ func TestForwardedToolsMapExtensionResultsAndErrors(t *testing.T) {
 	isErrorWith(t, p.Wait(), "extension threw")
 
 	// Tab tools carry tabId in the envelope; browserId selects, never forwards.
-	isErrorWith(t, c.Call("read_page", j(`{}`)), "read_page requires tabId")
-	p = c.Start("read_page", j(`{"tabId":7,"browserId":"a","maxChars":100}`))
-	call := ext.NextTool("read_page")
+	isErrorWith(t, c.Call("computer", j(`{"action":"screenshot"}`)), "computer requires tabId")
+	p = c.Start("computer", j(`{"tabId":7,"browserId":"a","action":"screenshot"}`))
+	call := ext.NextTool("computer")
 	if tabID(call) != 7 {
 		t.Fatalf("tab envelope: %v", call.TabID)
 	}
-	equalJSON(t, call.Args, `{"maxChars":100}`)
+	equalJSON(t, call.Args, `{"action":"screenshot"}`)
 	ext.Reply(call, "ok")
 	p.Wait()
 
@@ -222,8 +222,8 @@ func TestCancelledForwardedCallKeepsTheConnection(t *testing.T) {
 	s := startServer(t)
 	ext := s.connectExt(t, "a")
 	c := s.client(t)
-	p := c.Start("read_page", j(`{"tabId":42}`))
-	call := ext.NextTool("read_page")
+	p := c.Start("debugger_diagnose", j(`{"tabId":42}`))
+	call := ext.NextTool("debugger_diagnose")
 	p.Cancel()
 	<-p.done
 	if !errors.Is(p.err, context.Canceled) {

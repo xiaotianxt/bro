@@ -24,7 +24,6 @@ const (
 	Forward Route = iota
 	// ForwardTab is Forward with tabId moved into the envelope; tabId is required.
 	ForwardTab
-	FileUpload
 	BrowsersContext
 	FindLogins
 	InspectLogin
@@ -64,13 +63,8 @@ var routes = map[string]Route{
 	"browser.press":           Press,
 	"browser.close":           Close,
 	"browser.watch":           Watch,
-	"file_upload":             FileUpload,
 	// Tab tools: tabId travels in the envelope.
-	"computer": ForwardTab, "navigate": ForwardTab, "resize_window": ForwardTab,
-	"read_page": ForwardTab, "find": ForwardTab, "frames_list": ForwardTab,
-	"debugger_diagnose": ForwardTab, "javascript_tool": ForwardTab, "get_page_text": ForwardTab,
-	"get_element_info": ForwardTab, "wait_for_element": ForwardTab,
-	"read_console_messages": ForwardTab, "read_network_requests": ForwardTab,
+	"computer": ForwardTab, "debugger_diagnose": ForwardTab,
 }
 
 // Tools returns the tool definitions in published order.

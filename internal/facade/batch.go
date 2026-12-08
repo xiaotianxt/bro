@@ -212,7 +212,7 @@ func (f *Facade) batchFlowItem(ctx context.Context, in batchInput, steps []step,
 			value, err := f.runStep(ctx, owned.session, st, observeMaxChars, false)
 			if err != nil {
 				result.StoppedAt = &i
-				result.fail(stepError(err))
+				result.fail(err.Error())
 				break
 			}
 			result.Results = append(result.Results, st.slim(value))

@@ -214,6 +214,8 @@ Each rerun required exactly one `bro_search_tools` call. The iframe workflow the
 
 ## Resulting tool policy
 
+This records the policy as of these experiments. Most tools it lists have since left the surface (see CHANGELOG.md); `internal/catalog/tools.json` is the current one.
+
 ### Keep active initially
 
 - `browser.extract`

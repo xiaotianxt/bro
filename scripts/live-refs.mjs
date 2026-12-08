@@ -73,7 +73,6 @@ const releaseWatch = (key) => {
   if (held && held !== true) held.end('released')
   watchGates.set(key, true)
 }
-const correctionCheck = 'navigation correction: internal sources and same-document readiness'
 const checks = []
 const cancellation = new AbortController()
 let interrupted = false
@@ -433,6 +432,38 @@ const fixture = (req, res) => {
     </script>`)
     return
   }
+  if (url.pathname === '/agent-shapes') {
+    // Shapes agents met in the agent lab (scripts/agent-lab): identical
+    // controls in two places, a "button" that is a link, a custom select that
+    // renders off screen and animates in, a result dialog whose point is its
+    // text, and a popup window that saves and closes itself.
+    send(`<!doctype html><title>Agent shapes</title>
+    <header><button id="create1">Create API key</button></header>
+    <main><h1>Keys</h1><button id="create2">Create API key</button>
+    <p><a href="#" id="fix" style="border:1px solid;padding:4px">Fix record</a></p>
+    <span id="permlabel">Permission</span>
+    <button id="perm" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="permlabel">Full access</button>
+    <button id="show">Show key</button> <a href="#" id="edit">edit info</a>
+    <output id="state">none</output>
+    <div id="result" role="dialog" aria-label="View API key" hidden><code id="token"></code> <button>Done</button></div></main>
+    <script>
+    create1.onclick=create2.onclick=e=>state.textContent='CREATE '+e.target.id;
+    fix.onclick=e=>{e.preventDefault();state.textContent='FIXED'};
+    perm.onclick=()=>{const open=document.getElementById('lb');if(open){open.remove();perm.setAttribute('aria-expanded','false');return}perm.setAttribute('aria-expanded','true');const lb=document.createElement('div');lb.id='lb';lb.setAttribute('role','listbox');
+      lb.style.cssText='position:fixed;left:-9999px;top:0;background:#fff;opacity:0;transition:opacity .25s';
+      for(const label of ['Full access','Sending access']){const o=document.createElement('div');o.setAttribute('role','option');o.textContent=label;o.style.padding='6px';
+        o.onclick=()=>{perm.textContent=label;state.textContent='PERMISSION '+label;lb.remove();perm.setAttribute('aria-expanded','false')};lb.append(o)}
+      document.body.append(lb);setTimeout(()=>{const r=perm.getBoundingClientRect();lb.style.left=r.left+'px';lb.style.top=r.bottom+'px';requestAnimationFrame(()=>lb.style.opacity=1)},180)};
+    show.onclick=()=>{result.hidden=false;token.textContent='KEY_ab12cd'};
+    edit.onclick=e=>{e.preventDefault();window.open('/agent-popup','edit','popup,width=420,height=300')};
+    </script>`)
+    return
+  }
+  if (url.pathname === '/agent-popup') {
+    send(`<!doctype html><title>Edit</title><button id="save">Save Changes</button>
+    <script>save.onclick=()=>window.close()</script>`)
+    return
+  }
   if (url.pathname === '/token-form') {
     // Shaped like GitHub's token page: menus re-render with fresh ids on every
     // open, labels update on a later task (React schedules with MessageChannel,
@@ -648,7 +679,7 @@ const toolOn = (session) => async (name, args = {}, errorExpected = false) => {
 }
 const tool = (...call) => toolOn(client)(...call)
 // Targets on the published surface: an opened tab, or an attached one for a
-// tab the fixture navigates itself. Element actions on raw read_page refs go
+// tab the fixture navigates itself. Element actions on refs from observe go
 // through browser.act on the tab's target.
 const targets = new Map()
 async function openTarget(url, active) {
@@ -660,12 +691,57 @@ async function closeTarget(opened) {
   targets.delete(opened.tabId)
   await tool('browser.close', { targetId: opened.targetId })
 }
-async function act(tabId, steps, errorExpected = false) {
+async function targetOf(tabId) {
   if (!targets.has(tabId)) {
     const attached = await tool('browser.attach', { tabId, observe: false })
     targets.set(tabId, attached.structuredContent.targetId)
   }
-  return tool('browser.act', { targetId: targets.get(tabId), steps }, errorExpected)
+  return targets.get(tabId)
+}
+async function act(tabId, steps, errorExpected = false) {
+  return tool('browser.act', { targetId: await targetOf(tabId), steps }, errorExpected)
+}
+// Page state for assertions and readiness, read the way an agent reads it: an
+// act evaluate step (main world, top-level await), its result JSON-decoded.
+async function evaluate(tabId, code, frameId) {
+  const r = await act(tabId, [{ type: 'evaluate', code, ...(frameId && { frameId }) }])
+  return r.structuredContent.results[0].result
+}
+// A readiness poll: a document that has only just committed has no script
+// context yet, which is "not yet", not a failure.
+const evaluatesTrue = (tabId, code) =>
+  evaluate(tabId, code).then(
+    (value) => value === true,
+    (error) => {
+      if (/Cannot find (default execution )?context/.test(error.message)) return false
+      throw error
+    },
+  )
+// The a11y observation of a tab: refs and its `Frame "id" "url"` lines.
+async function observeTab(tabId, args = {}) {
+  return (await tool('browser.observe', { targetId: await targetOf(tabId), maxChars: 12000, ...args })).structuredContent.content
+}
+// Closes a tab from outside bro, as the user does: the page showing urlPart.
+async function closeTabAt(urlPart) {
+  const devtools = await browserSession()
+  try {
+    const { targetInfos } = await devtools.send('Target.getTargets')
+    const page = targetInfos.find((t) => t.type === 'page' && t.url.includes(urlPart))
+    assert.ok(page, `no page at ${urlPart}`)
+    await devtools.send('Target.closeTarget', { targetId: page.targetId })
+  } finally {
+    devtools.close()
+  }
+}
+// The tabId of a tab the test opened itself, as an agent finds it.
+async function tabIdOf(url) {
+  const line = await waitUntil(async () =>
+    text(await tool('tabs_context', { all: true })).split('\n').find((l) => l.includes(url) && /\[\d+\]/.test(l)), `tab ${url}`)
+  return Number(line.match(/\[(\d+)\]/)[1])
+}
+const frameIn = (snapshot, urlPart) => {
+  const frame = [...snapshot.matchAll(/Frame "([^"]+)" "([^"]*)"/g)].find((m) => m[2].includes(urlPart))
+  return frame?.[1]
 }
 // The test's own DevTools connection to the browser, beside bro's: it changes
 // a page's state (freezes it) the way Chrome would, without going through bro.
@@ -714,32 +790,18 @@ async function withBackgroundPanel(test, path = '/scroll') {
     // open returns at dispatch, and the tab's first document is a complete
     // about:blank: readiness is the fixture's own document loaded.
     await waitUntil(
-      async () =>
-        text(
-          await tool('javascript_tool', {
-            tabId: background.tabId,
-            code: `location.pathname === ${JSON.stringify(path)} && document.readyState === "complete"`,
-          }),
-        ).includes('true'),
+      () => evaluatesTrue(background.tabId, `location.pathname === ${JSON.stringify(path)} && document.readyState === "complete"`),
       'background fixture',
     )
-    assert.equal(
-      text(
-        await tool('javascript_tool', {
-          tabId: background.tabId,
-          code: 'document.visibilityState',
-        }),
-      ),
-      '"hidden"',
-    )
-    const tree = text(await tool('read_page', { tabId: background.tabId }))
+    assert.equal(await evaluate(background.tabId, 'document.visibilityState'), 'hidden')
+    const tree = await observeTab(background.tabId)
     const initialTabs = text(await tool('tabs_context', { tabId: foreground.tabId, all: true }))
     assert.match(initialTabs, new RegExp(`Active tab: .*\\(ID: ${foreground.tabId}\\)`),
       `foreground fixture must be selected before input: ${initialTabs}`)
     await test(background, refFor(tree, 'region', 'Scroll panel'))
     assert.equal(
-      text(await tool('javascript_tool', { tabId: background.tabId, code: 'document.visibilityState' })),
-      '"hidden"',
+      await evaluate(background.tabId, 'document.visibilityState'),
+      'hidden',
       'background input must restore page visibility and must not activate its tab',
     )
     const finalTabs = text(await tool('tabs_context', { tabId: foreground.tabId, all: true }))
@@ -774,18 +836,7 @@ async function openFixture() {
   const opened = await openTarget(rootUrl, false)
   // Navigation/load readiness belongs to fixture setup, not a hidden action retry.
   await waitUntil(
-    () =>
-      tool('javascript_tool', {
-        tabId: opened.tabId,
-        code: 'document.readyState === "complete" && document.querySelectorAll("iframe").length === 3',
-      }).then(
-        (probed) => text(probed).includes('true'),
-        (error) => {
-          // A document that has only just committed has no script context yet.
-          if (/Cannot find default execution context/.test(error.message)) return false
-          throw error
-        },
-      ),
+    () => evaluatesTrue(opened.tabId, 'document.readyState === "complete" && document.querySelectorAll("iframe").length === 3'),
     'fresh fixture document',
   )
   return opened
@@ -1055,19 +1106,6 @@ try {
     ).json()
     return s.extensionCount === 1 ? s : false
   }, 'isolated extension connection')
-  let internalTabId
-  if (option('--checks', '').split('|').some((part) => correctionCheck.includes(part))) {
-    const created = await cdp('Runtime.evaluate', {
-      expression: 'chrome.tabs.create({url:"chrome://newtab/",active:false}).then(tab=>tab.id)',
-      awaitPromise: true, returnByValue: true,
-    }, attached.sessionId)
-    internalTabId = created.result.value
-    assert.equal(typeof internalTabId, 'number')
-    await waitUntil(async () => (await cdp('Runtime.evaluate', {
-      expression: `chrome.tabs.get(${internalTabId}).then(tab=>tab.url)`,
-      awaitPromise: true, returnByValue: true,
-    }, attached.sessionId)).result.value === 'chrome://newtab/', 'internal source fixture')
-  }
   await cdp('Target.closeTarget', { targetId: optionsPage.targetId })
   await cdp('Target.detachFromTarget', { sessionId: attached.sessionId })
   socket.close()
@@ -1096,17 +1134,14 @@ try {
         tabId: background.tabId, action: 'scroll',
         coordinate: [100, 40], direction: 'down', amount: 1,
       })
-      const state = async () => JSON.parse(text(await tool('javascript_tool', {
-        tabId: background.tabId,
-        code: '({top: document.querySelector("#panel").scrollTop, text: document.querySelector("#scroll-state").textContent})',
-      })))
+      const state = () => evaluate(background.tabId,
+        '({top: document.querySelector("#panel").scrollTop, text: document.querySelector("#scroll-state").textContent})')
       await wheel()
       const moved = await state()
       assert.equal(moved.top, 120, '/scroll: wheel must actually move the background scroller')
       assert.equal(moved.text, 'SCROLL_TOP:120')
-      await tool('wait_for_element', { tabId: background.tabId, refId })
-      const info = () => tool('get_element_info', { tabId: background.tabId, refId }).then((r) => JSON.parse(text(r)))
-      assert.equal((await info()).scroll.top, 120)
+      const top = async () => (await state()).top
+      assert.equal(await top(), 120)
       const read = { type: 'observe', mode: 'text' }
       const batched = (
         await act(background.tabId, [
@@ -1126,14 +1161,11 @@ try {
       const scrolls = batched.results.filter((r) => r.type === 'scroll').map((r) => r.result)
       assert.deepEqual(scrolls.map((r) => r.moved), [true, true, false])
       assert.deepEqual(scrolls.map((r) => r.boundary), [false, true, true])
-      assert.equal((await info()).scroll.top, 920)
+      assert.equal(await top(), 920)
       // A page may intentionally consume the wheel. Dispatch is not a claim
       // of movement, and must never fall back to DOM scrolling or replay.
       const beforePrevent = await state()
-      await tool('javascript_tool', {
-        tabId: background.tabId,
-        code: 'document.addEventListener("wheel", e => e.preventDefault(), {passive:false})',
-      })
+      await evaluate(background.tabId, 'document.addEventListener("wheel", e => e.preventDefault(), {passive:false})')
       assert.match(text(await wheel()), /Dispatched wheel/)
       assert.deepEqual(await state(), beforePrevent)
     }, '/scroll')
@@ -1142,24 +1174,19 @@ try {
         tabId: background.tabId, action: 'scroll',
         coordinate: [100, 40], direction: 'down', amount: 1,
       })
-      const state = async () => JSON.parse(text(await tool('javascript_tool', {
-        tabId: background.tabId,
-        code: '({top: document.scrollingElement.scrollTop, text: document.querySelector("#scroll-state").textContent})',
-      })))
+      const state = () => evaluate(background.tabId,
+        '({top: document.scrollingElement.scrollTop, text: document.querySelector("#scroll-state").textContent})')
       await wheel()
       const moved = await state()
       assert.equal(moved.top, 120, '/scroll-page: wheel must actually move the background scroller')
       assert.equal(moved.text, 'SCROLL_TOP:120')
-      await tool('javascript_tool', {
-        tabId: background.tabId,
-        code: 'document.addEventListener("wheel", e => e.preventDefault(), {passive:false})',
-      })
+      await evaluate(background.tabId, 'document.addEventListener("wheel", e => e.preventDefault(), {passive:false})')
       assert.match(text(await wheel()), /Dispatched wheel/)
       assert.deepEqual(await state(), moved)
     }, '/scroll-page')
   })
   check('refs: cross-frame AX labels, isolation, staleness, occlusion, upload and act failure semantics', { fixture: true }, async ({ tabId, targetId }) => {
-    const snapshot = text(await tool('read_page', { tabId, filter: 'all', maxChars: 24000 }))
+    const snapshot = await observeTab(tabId)
     for (const kind of ['Same', 'Cross', 'Nested']) {
       refFor(snapshot, 'textbox', `${kind} Name`)
       refFor(snapshot, 'button', `${kind} Commit`)
@@ -1203,12 +1230,12 @@ try {
     // Cross-site document-bound ref file upload.
     const local = resolve(output, 'upload-ref.txt')
     await writeFile(local, 'REF_PATH_UPLOAD_OK')
-    await tool('file_upload', { tabId, refId: refFor(snapshot, 'button', 'Cross File'), paths: [local] })
+    await act(tabId, [{ type: 'upload', refId: refFor(snapshot, 'button', 'Cross File'), paths: [local] }])
     await waitUntil(
-      async () => /upload-ref.txt:REF_PATH_UPLOAD_OK/.test(text(await tool('read_page', { tabId, filter: 'all', maxChars: 24000 }))),
+      async () => /upload-ref.txt:REF_PATH_UPLOAD_OK/.test(await observeTab(tabId)),
       'cross-site upload result',
     )
-    await tool('file_upload', { tabId, refId: refFor(snapshot, 'button', 'Cross File'), paths: ['relative.txt'] }, /must be absolute/)
+    await act(tabId, [{ type: 'upload', refId: refFor(snapshot, 'button', 'Cross File'), paths: ['relative.txt'] }], /must be absolute/)
 
     // Refs cannot escape their tab and survive same-node rereads.
     const rootRef = refFor(snapshot, 'textbox', 'Root Name')
@@ -1218,7 +1245,7 @@ try {
     } finally {
       await closeTarget(other)
     }
-    const reread = text(await tool('read_page', { tabId }))
+    const reread = await observeTab(tabId)
     assert.equal(refFor(reread, 'textbox', 'Root Name'), rootRef)
     await act(tabId, [{ type: 'fill', refId: rootRef, value: 'reread success' }])
 
@@ -1226,26 +1253,20 @@ try {
     await act(tabId, [{ type: 'click', refId: refFor(snapshot, 'button', 'Disabled') }], /disabled/i)
     await act(tabId, [{ type: 'fill', refId: refFor(snapshot, 'textbox', 'Read only'), value: 'wrong' }], /read.only/i)
     await act(tabId, [{ type: 'select', refId: refFor(snapshot, 'combobox', 'Same Mode'), value: 'missing' }], /enabled option/i)
-    await tool('javascript_tool', {
-      tabId,
-      code: '(()=>{const el=document.createElement("div");el.id="overlay";el.style="position:fixed;inset:0;z-index:999999;background:white";document.body.append(el);return true})()',
-    })
+    await evaluate(tabId, '(()=>{const el=document.createElement("div");el.id="overlay";el.style="position:fixed;inset:0;z-index:999999;background:white";document.body.append(el);return true})()')
     await act(tabId, [{ type: 'click', refId: refFor(snapshot, 'button', 'Root Commit') }], /covered by [a-z]{3}\d+ <div id=\\?"overlay\\?">; no click dispatched/)
-    await tool('javascript_tool', { tabId, code: 'document.querySelector("#overlay").remove()' })
-    assert.match(text(await tool('javascript_tool', { tabId, code: 'document.querySelector("#root-result").textContent' })), /not clicked/)
+    await evaluate(tabId, 'document.querySelector("#overlay").remove()')
+    assert.match(await evaluate(tabId, 'document.querySelector("#root-result").textContent'), /not clicked/)
 
     // Detached/clone replacement refs fail instead of silently retargeting.
-    await tool('javascript_tool', {
-      tabId,
-      code: '(()=>{const old=document.querySelector("#root-name");const c=old.cloneNode(true);c.value="";old.replaceWith(c);return true})()',
-    })
+    await evaluate(tabId, '(()=>{const old=document.querySelector("#root-name");const c=old.cloneNode(true);c.value="";old.replaceWith(c);return true})()')
     await act(tabId, [{ type: 'fill', refId: rootRef, value: 'wrong' }], true)
-    assert.equal(text(await tool('javascript_tool', { tabId, code: 'document.querySelector("#root-name").value' })), '""')
+    assert.equal(await evaluate(tabId, 'document.querySelector("#root-name").value'), '')
 
     // Navigation invalidates refs to the old iframe document.
     const sameRef = refFor(snapshot, 'textbox', 'Same Name')
-    await tool('javascript_tool', { tabId, code: 'document.querySelector("#same").src="/form?kind=New"' })
-    await waitUntil(async () => text(await tool('frames_list', { tabId })).includes('kind=New'), 'iframe navigation')
+    await evaluate(tabId, 'document.querySelector("#same").src="/form?kind=New"')
+    await waitUntil(async () => frameIn(await observeTab(tabId), 'kind=New'), 'iframe navigation')
     await act(tabId, [{ type: 'fill', refId: sameRef, value: 'wrong' }], true)
   })
   // Input lands, or is reported failed, whatever the tab's render state. The
@@ -1257,22 +1278,16 @@ try {
   // stays active.
   check('P: input lands in every render state across same-document, cross-site and nested frames', { exclusive: true }, async () => {
     const devtools = await browserSession()
-    const js = async (id, code, frameId) => text(await tool('javascript_tool', { tabId: id, code, ...(frameId && { frameId }) }))
+    const js = evaluate
+    const ready = 'document.readyState === "complete" && document.querySelectorAll("iframe").length === 3'
     const fresh = async (id, url) => {
-      await tool('navigate', { tabId: id, url })
-      await waitUntil(
-        async () => (await js(id, 'document.readyState === "complete" && document.querySelectorAll("iframe").length === 3')).includes('true'),
-        'matrix fixture',
-      )
+      await act(id, [{ type: 'navigate', url }])
+      await waitUntil(() => evaluatesTrue(id, ready), 'matrix fixture')
     }
     const unowned = async (url) => {
-      await devtools.send('Target.createTarget', { url, background: true })
-      const listed = await waitUntil(async () => {
-        const tabs = text(await tool('tabs_context', { all: true }))
-        return tabs.includes(url) && tabs
-      }, 'unowned tab')
-      const id = Number(listed.split('\n').find((line) => line.includes(url) && /\[\d+\]/.test(line)).match(/\[(\d+)\]/)[1])
-      return { tabId: id, close: async () => { targets.delete(id); await tool('tabs_close', { tabId: id }) } }
+      const { targetId } = await devtools.send('Target.createTarget', { url, background: true })
+      const id = await tabIdOf(url)
+      return { tabId: id, close: async () => { targets.delete(id); await devtools.send('Target.closeTarget', { targetId }) } }
     }
     const states = {
       'active, visible': async (url) => {
@@ -1286,8 +1301,7 @@ try {
       unowned: async (url) => unowned(url),
       'unowned, just navigated': async (url) => unowned(url),
     }
-    const crossFrame = async (id) =>
-      JSON.parse(text(await tool('frames_list', { tabId: id }))).find((frame) => frame.url.includes('kind=Cross')).frameId
+    const crossFrame = async (id) => frameIn(await observeTab(id), 'kind=Cross')
     const entries = {
       'same-document click': {
         act: async (id, snap) => act(id, [{ type: 'click', refId: refFor(snap, 'button', 'Root Commit') }]),
@@ -1300,15 +1314,15 @@ try {
       'cross-site coordinate click': {
         act: async (id) => {
           const inner = 'document.querySelector("#host").shadowRoot.querySelector("#inner").shadowRoot.querySelector("button")'
-          const local = JSON.parse(JSON.parse(await js(id, `JSON.stringify((r => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 }))(${inner}.getBoundingClientRect()))`, await crossFrame(id))))
-          const frame = JSON.parse(JSON.parse(await js(id, 'JSON.stringify((f => { const r = f.getBoundingClientRect(), s = getComputedStyle(f); return { x: r.left + f.clientLeft + parseFloat(s.paddingLeft), y: r.top + f.clientTop + parseFloat(s.paddingTop) } })(document.querySelectorAll("iframe")[1]))')))
+          const local = await js(id, `(r => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 }))(${inner}.getBoundingClientRect())`, await crossFrame(id))
+          const frame = await js(id, '(f => { const r = f.getBoundingClientRect(), s = getComputedStyle(f); return { x: r.left + f.clientLeft + parseFloat(s.paddingLeft), y: r.top + f.clientTop + parseFloat(s.paddingTop) } })(document.querySelectorAll("iframe")[1])')
           return tool('computer', { tabId: id, action: 'left_click', coordinate: [Math.round(frame.x + local.x), Math.round(frame.y + local.y)] })
         },
         landed: async (id) => /Cross_OK:/.test(await js(id, 'document.querySelector("#result").textContent', await crossFrame(id))),
       },
       'cross-site fill': {
         act: async (id, snap) => act(id, [{ type: 'fill', refId: refFor(snap, 'textbox', 'Cross Name'), value: 'Matrix' }]),
-        landed: async (id) => (await js(id, 'document.querySelector("#host").shadowRoot.querySelector("#inner").shadowRoot.querySelector("#name").value', await crossFrame(id))) === '"Matrix"',
+        landed: async (id) => (await js(id, 'document.querySelector("#host").shadowRoot.querySelector("#inner").shadowRoot.querySelector("#name").value', await crossFrame(id))) === 'Matrix',
       },
       'nested shadow fill/select/click': {
         act: async (id, snap) => {
@@ -1322,7 +1336,7 @@ try {
           return { isError: false }
         },
         landed: async (id) => {
-          const observed = text(await tool('read_page', { tabId: id, filter: 'all', maxChars: 24000 }))
+          const observed = await observeTab(id)
           return ['Same', 'Cross', 'Nested'].every((k) => new RegExp(`${k}_OK:Luna:gamma:trusted=true:input=2`).test(observed))
         },
       },
@@ -1354,11 +1368,11 @@ try {
       const tab = await states[state](url)
       try {
         if (state === 'unowned')
-          await waitUntil(async () => (await js(tab.tabId, 'document.readyState === "complete" && document.querySelectorAll("iframe").length === 3')).includes('true'), 'unowned fixture')
+          await waitUntil(() => evaluatesTrue(tab.tabId, ready), 'unowned fixture')
         else await fresh(tab.tabId, url)
-        const shown = JSON.parse(await js(tab.tabId, 'document.visibilityState'))
+        const shown = await js(tab.tabId, 'document.visibilityState')
         ;(visibility[state] ??= new Set()).add(shown)
-        const snap = text(await tool('read_page', { tabId: tab.tabId, filter: 'all', maxChars: 24000 }))
+        const snap = await observeTab(tab.tabId)
         const { act: run, landed } = entries[entry]
         const outcome = await run(tab.tabId, snap).then(
           (result) => (result.isError ? `reported failure: ${text(result).slice(0, 200)}` : undefined),
@@ -1393,28 +1407,24 @@ try {
     assert.deepEqual([...misses, ...uncovered], [], `${misses.length} of ${repeats * (fgCells.length + bgCells.length)} cells missed:\n${[...misses, ...uncovered].join('\n')}`)
     return { visibility: Object.fromEntries(Object.entries(visibility).map(([k, v]) => [k, [...v]])) }
   })
-  check('javascript_tool evaluates like a console and computer clicks a ref', async () => {
+  check('act evaluate runs like a console and computer clicks a ref', async () => {
     const opened = await openTarget(`${rootUrl}/console`, false)
     const { tabId } = opened
     try {
-      await waitUntil(async () => text(await tool('javascript_tool', { tabId, code: 'document.readyState === "complete" && typeof pageOwned === "number"' })).includes('true'), 'console fixture')
-      const js = async (code) => text(await tool('javascript_tool', { tabId, code }))
-      // Top-level await without awaitPromise, as the DevTools console allows.
-      assert.equal(await js('await new Promise((r) => setTimeout(() => r(7), 50))'), '7')
-      const awaited = text(await tool('javascript_tool', { tabId, code: 'Promise.resolve("done")', awaitPromise: true }))
-      assert.equal(awaited, '"done"')
+      await waitUntil(() => evaluatesTrue(tabId, 'document.readyState === "complete" && typeof pageOwned === "number"'), 'console fixture')
+      const js = (code) => evaluate(tabId, code)
+      // Top-level await, as the DevTools console allows, and a returned promise is awaited.
+      assert.equal(await js('await new Promise((r) => setTimeout(() => r(7), 50))'), 7)
+      assert.equal(await js('Promise.resolve("done")'), 'done')
       // Caller declarations stay scoped: they neither collide with the page's own
       // top-level `let` nor with the same name in the next call.
-      assert.equal(await js('const pageOwned = 2; pageOwned'), '2')
-      assert.equal(await js('const pageOwned = 3; pageOwned'), '3')
-      assert.equal(await js('pageOwned'), '1')
-      const thrown = await tool('javascript_tool', { tabId, code: "document.querySelector('nope').x" }, true)
-      assert.equal(text(thrown), "Cannot read properties of null (reading 'x')")
-      const found = text(await tool('find', { tabId, description: 'Press me button' }))
-      const refId = found.match(/\[([a-z]{3}\d+)\]/)?.[1]
-      assert.ok(refId, found)
+      assert.equal(await js('const pageOwned = 2; pageOwned'), 2)
+      assert.equal(await js('const pageOwned = 3; pageOwned'), 3)
+      assert.equal(await js('pageOwned'), 1)
+      await act(tabId, [{ type: 'evaluate', code: "document.querySelector('nope').x" }], /Cannot read properties of null \(reading 'x'\)/)
+      const refId = refFor(await observeTab(tabId), 'button', 'Press me')
       await tool('computer', { tabId, action: 'left_click', refId })
-      assert.equal(await js("document.querySelector('button').textContent"), '"PRESSED"')
+      assert.equal(await js("document.querySelector('button').textContent"), 'PRESSED')
     } finally {
       await closeTarget(opened)
     }
@@ -1425,16 +1435,12 @@ try {
     const opened = (await tool('browser.open', { url: `${rootUrl}/password-manager` })).structuredContent
     const { tabId } = opened
     try {
-      const js = async (code) => text(await tool('javascript_tool', { tabId, code }))
+      targets.set(tabId, opened.targetId)
+      const js = (code) => evaluate(tabId, code)
       // The overlay drawn at load would reject attach; bro removes its iframe.
-      assert.equal(await js('out.textContent'), '"SIGNED_OUT"')
-      const ref = async (description) => {
-        const found = text(await tool('find', { tabId, description }))
-        const refId = found.match(/\[([a-z]{3}\d+)\]/)?.[1]
-        assert.ok(refId, found)
-        return refId
-      }
-      const username = await ref('Username textbox'), password = await ref('Password textbox')
+      assert.equal(await js('out.textContent'), 'SIGNED_OUT')
+      const ref = async (role, name) => refFor(await observeTab(tabId), role, name)
+      const username = await ref('textbox', 'Username'), password = await ref('textbox', 'Password')
       // Focusing the username redraws the overlay, the blur erases it and the
       // next focus re-adds it; none of these may close the session mid-input.
       await tool('computer', { tabId, action: 'left_click', refId: username })
@@ -1443,9 +1449,10 @@ try {
       await tool('computer', { tabId, action: 'left_click', refId: username })
       await tool('computer', { tabId, action: 'left_click', refId: password })
       await tool('computer', { tabId, action: 'type', text: 'secret' })
-      await tool('computer', { tabId, action: 'left_click', refId: await ref('Sign in button') })
-      assert.equal(await js('out.textContent'), '"SIGNED_IN:luna/6"')
+      await tool('computer', { tabId, action: 'left_click', refId: await ref('button', 'Sign in') })
+      assert.equal(await js('out.textContent'), 'SIGNED_IN:luna/6')
     } finally {
+      targets.delete(tabId)
       await tool('browser.close', { targetId: opened.targetId })
     }
   })
@@ -1466,8 +1473,8 @@ try {
       await act([{ type: 'dialog', accept: true, promptText: 'Luna' }, { type: 'click', role: 'button', name: 'Prompt' }])
       assert.equal(await output(), 'PROMPT:Luna')
       // A low-level click reports the dialog in its own result and the tab stays usable.
-      const found = text(await tool('find', { tabId: opened.tabId, description: 'Alert button' }))
-      const refId = found.match(/\[([a-z]{3}\d+)\]/)?.[1]
+      const observed = text(await tool('browser.observe', { targetId: opened.targetId }))
+      const refId = refFor(observed, 'button', 'Alert')
       const clicked = text(await tool('computer', { tabId: opened.tabId, action: 'left_click', refId }))
       assert.match(clicked, /Native dialogs answered: alert "Saved" accepted/)
       assert.equal(await output(), 'ALERTED')
@@ -1475,47 +1482,48 @@ try {
       await tool('browser.close', { targetId: opened.targetId })
     }
   })
-  check('U: file_upload clicks the visible control; stray choosers are cancelled', async () => {
+  check('U: an upload step clicks the visible control; stray choosers are cancelled', async () => {
     const opened = (await tool('browser.open', { url: `${rootUrl}/uploads`, observe: false })).structuredContent
     const tabId = opened.tabId
     const one = resolve(output, 'upload-one.txt'), two = resolve(output, 'upload-two.txt')
     await writeFile(one, 'ONE')
     await writeFile(two, 'TWO')
-    const page = async () => text(await tool('read_page', { tabId, filter: 'all', maxChars: 8000 }))
-    const shows = (pattern, label) => waitUntil(async () => pattern.test(await page()), label)
+    targets.set(tabId, opened.targetId)
+    const shows = (pattern, label) => waitUntil(async () => pattern.test(await observeTab(tabId)), label)
+    const upload = (step, errorExpected) => act(tabId, [{ type: 'upload', ...step }], errorExpected)
     try {
-      const snapshot = await page()
+      const snapshot = await observeTab(tabId)
       const ref = (name, role = 'button') => refFor(snapshot, role, name)
-      await tool('file_upload', { tabId, refId: ref('Pick hidden'), paths: [one, two] })
+      await upload({ refId: ref('Pick hidden'), paths: [one, two] })
       await shows(/HIDDEN:upload-one.txt=ONE,upload-two.txt=TWO/, 'hidden input upload')
-      await tool('file_upload', { tabId, refId: ref('Pick created'), paths: [two] })
+      await upload({ refId: ref('Pick created'), paths: [two] })
       await shows(/CREATED:upload-two.txt=TWO/, 'created input upload')
-      await tool('file_upload', { tabId, refId: ref('Covered input'), paths: [one] })
+      await upload({ refId: ref('Covered input'), paths: [one] })
       await shows(/COVERED:upload-one.txt=ONE/, 'input under its own drop label')
-      await tool('file_upload', { tabId, refId: ref('Pick trusted'), paths: [two] })
+      // By name, as agents target it.
+      await upload({ role: 'button', name: 'Pick trusted', paths: [two] })
       await shows(/HIDDEN:upload-two.txt=TWO/, 'trusted-click-only button')
-      const menu = JSON.parse(text(await tool('javascript_tool', {
-        tabId,
-        code: 'const r=document.querySelector("#menu").getBoundingClientRect();[r.x+r.width/2,r.y+r.height/2]',
-      })))
-      await tool('file_upload', { tabId, coordinate: menu, paths: [one] })
-      await shows(/SINGLE:upload-one.txt=ONE/, 'coordinate-targeted menu item')
-      await tool('file_upload', { tabId, refId: ref('Drop zone', 'region'), paths: [one, two], drop: true })
+      await upload({ refId: ref('Drop zone', 'region'), paths: [one, two], drop: true })
       await shows(/DROPPED:upload-one.txt=ONE,upload-two.txt=TWO/, 'drop zone')
-      await tool('file_upload', { tabId, refId: ref('Pick single'), paths: [one, two] }, /asked for one file, got 2/)
-      await tool('file_upload', { tabId, refId: ref('No chooser'), paths: [one] }, /opened no file chooser within 3s/)
-      await tool('file_upload', { tabId, refId: ref('Pick system'), paths: [one] }, /showOpenFilePicker[\s\S]*drop: true/)
-      await tool('file_upload', { tabId, paths: [one] }, /exactly one of .*refId.* or .*coordinate/)
+      await upload({ refId: ref('Pick single'), paths: [one, two] }, /asked for one file, got 2/)
+      await upload({ refId: ref('No chooser'), paths: [one] }, /opened no file chooser within 3s/)
+      await upload({ refId: ref('Pick system'), paths: [one] }, /showOpenFilePicker[\s\S]*drop: true/)
+      await upload({ paths: [one] }, /exactly one target/)
+      await upload({ css: '#hidden', paths: [one] }, /not css/)
       // A plain click never opens the OS picker; its result says how to choose files.
       const clicked = text(await tool('computer', { tabId, action: 'left_click', refId: ref('Pick hidden') }))
       assert.match(clicked, /file chooser cancelled/)
     } finally {
+      targets.delete(tabId)
       await tool('browser.close', { targetId: opened.targetId })
     }
   })
   check('A: an attached tab takes one act of upload/fill/click per file across form posts; release keeps it open', async () => {
     // A tab bro did not open, as a user's tab or a page's popup is.
-    const tabId = Number(text(await tool('tabs_create', { url: `${rootUrl}/upload-form` })).match(/Created tab: (\d+)/)[1])
+    const url = `${rootUrl}/upload-form?attach=${Math.random().toString(36).slice(2)}`
+    const devtools = await browserSession()
+    const { targetId: tabTarget } = await devtools.send('Target.createTarget', { url, background: true })
+    const tabId = await tabIdOf(url)
     const files = ['a', 'b'].map((name) => resolve(output, `attach-${name}.txt`))
     for (const file of files) await writeFile(file, 'FILE')
     try {
@@ -1531,16 +1539,18 @@ try {
       assert.match(report, /uploaded attach-a\.txt to \w+ \(button "Attachment"\)/)
       assert.equal(report.match(/→ navigated to /g)?.length, 2, report)
       assert.match(report, new RegExp(`\nreleased ${targetId}; its tab stays open$`))
-      assert.match(text(await tool('get_page_text', { tabId })), /attach-b\.txt uploaded: file 2 \(files 2\)/)
+      const readInPlace = async () => (await tool('browser.extract', { tabId })).structuredContent.text
+      assert.match(await readInPlace(), /attach-b\.txt uploaded: file 2 \(files 2\)/)
       await tool('browser.observe', { targetId }, /unknown flow session/)
       // Closing an attached target only releases it.
       const again = (await tool('browser.attach', { tabId, observe: false })).structuredContent
       assert.deepEqual((await tool('browser.close', { targetId: again.targetId })).structuredContent,
         { targetId: again.targetId, closed: false, status: 'ok', released: true })
-      assert.match(text(await tool('get_page_text', { tabId })), /files 2/)
+      assert.match(await readInPlace(), /files 2/)
       await tool('browser.act', { targetId: 'unused', steps: [{ type: 'upload', role: 'button', name: 'Attachment', paths: ['relative.txt'] }] }, /must be absolute/)
     } finally {
-      await tool('tabs_close', { tabId })
+      await devtools.send('Target.closeTarget', { targetId: tabTarget })
+      devtools.close()
     }
   })
 
@@ -1548,26 +1558,21 @@ try {
     const opened = await openTarget(`${rootUrl}/bands`, false)
     const { tabId } = opened
     try {
-      await waitUntil(async () => text(await tool('javascript_tool', { tabId, code: 'document.readyState === "complete" && document.body.scrollHeight > 2000' })).includes('true'), 'bands fixture')
-      await tool('javascript_tool', { tabId, code: 'scrollTo(0, 1600); scrollY' })
+      await waitUntil(() => evaluatesTrue(tabId, 'document.readyState === "complete" && document.body.scrollHeight > 2000'), 'bands fixture')
+      await evaluate(tabId, 'scrollTo(0, 1600); scrollY')
       const shot = await tool('computer', { tabId, action: 'screenshot' })
       const image = shot.content.find((c) => c.type === 'image')
       assert.ok(image, text(shot))
       // Decode in the page: the image must be the viewport in CSS pixels and
       // show the blue band below the scroll offset, not the red top of the page.
-      // javascript_tool returns a string result as its JSON literal.
-      const probe = JSON.parse(JSON.parse(text(await tool('javascript_tool', {
-        tabId,
-        awaitPromise: true,
-        code: `new Promise((ok, fail) => { const img = new Image(); img.onload = () => { const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const g = c.getContext('2d'); g.drawImage(img, 0, 0); const [r, , b] = g.getImageData(img.width >> 1, img.height >> 1, 1, 1).data; ok(JSON.stringify({ size: [img.width, img.height], viewport: [innerWidth, innerHeight], dpr: devicePixelRatio, r, b })) }; img.onerror = fail; img.src = 'data:image/jpeg;base64,${image.data}' })`,
-      }))))
+      const probe = JSON.parse(await evaluate(tabId, `new Promise((ok, fail) => { const img = new Image(); img.onload = () => { const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const g = c.getContext('2d'); g.drawImage(img, 0, 0); const [r, , b] = g.getImageData(img.width >> 1, img.height >> 1, 1, 1).data; ok(JSON.stringify({ size: [img.width, img.height], viewport: [innerWidth, innerHeight], dpr: devicePixelRatio, r, b })) }; img.onerror = fail; img.src = 'data:image/jpeg;base64,${image.data}' })`))
       assert.deepEqual(probe.size, probe.viewport)
       assert.ok(probe.b > 200 && probe.r < 60, `expected the scrolled blue band: ${JSON.stringify(probe)}`)
       // Chrome shrinks the viewport while a scaled capture runs, and a capture
       // that starts meanwhile restores the shrunk one: overlapping captures of
       // a tab (an agent's own, or the render pump's) must leave the page as it was.
       await Promise.all(Array.from({ length: 6 }, () => tool('computer', { tabId, action: 'screenshot' })))
-      const after = JSON.parse(JSON.parse(text(await tool('javascript_tool', { tabId, code: 'JSON.stringify([innerWidth, innerHeight])' }))))
+      const after = await evaluate(tabId, '[innerWidth, innerHeight]')
       assert.deepEqual(after, probe.viewport, 'concurrent screenshots changed the viewport')
       return { dpr: probe.dpr, base64Bytes: image.data.length }
     } finally {
@@ -1864,12 +1869,47 @@ try {
       const listed = /([a-z]{3}\d+) menuitem "Read-only"/.exec(menu)?.[1]
       assert.ok(listed, menu)
       assert.match(text(await tool('browser.act', { targetId, steps: [{ type: 'click', refId: listed }] })), /closed menu "Access".*text "Access: Read-only"/)
-      await tool('browser.act', { targetId, steps: [{ type: 'click', role: 'button', name: 'e' }] }, /visible button elements match "e"/)
+      await tool('browser.act', { targetId, steps: [{ type: 'click', role: 'button', name: 'e' }] }, /visible button elements named "e": \[[a-z]{3}\d+\] button/)
       await tool('browser.act', { targetId, steps: [{ type: 'click', role: 'button', name: 'Generate', refId: 'kqx1' }] }, /exactly one target/)
       // A form post that answers after the quiet period still reports the navigation.
       assert.match(text(await tool('browser.act', { targetId, steps: [{ type: 'click', role: 'button', name: 'Submit post' }] })), /→ navigated to \S+\/slow-post/)
     } finally {
       await tool('browser.close', { targetId })
+      await session.close()
+    }
+  })
+  check('AGENT: the shapes agents reach for resolve in one call', { exclusive: true }, async () => {
+    // Exclusive: the popup window takes focus. Its own session, since
+    // browser.close without a targetId uses the session's last target.
+    const session = await connectClient()
+    const tool = toolOn(session)
+    const { targetId } = (await tool('browser.open', { url: `${rootUrl}/agent-shapes`, observe: false })).structuredContent
+    try {
+      // Identical names fail, but name each candidate's ref and place.
+      const ambiguous = await tool('browser.click', { role: 'button', name: 'Create API key' }, /2 visible button elements named "Create API key": \[[a-z]{3}\d+\] button "Create API key" in banner, \[[a-z]{3}\d+\] button "Create API key" in main; act on one by its ref/)
+      const second = /\[([a-z]{3}\d+)\] button "Create API key" in main/.exec(text(ambiguous))[1]
+      assert.match(text(await tool('browser.click', { refId: second })), /text "CREATE create2"/)
+      // A name without a role matches any interactive role: this "button" is a link.
+      assert.match(text(await tool('browser.click', { name: 'Fix record' })), /clicked [a-z]{3}\d+ \("Fix record"\) → text "FIXED"/)
+      // fill on a custom select opens it and clicks the option once it is on screen.
+      await tool('browser.fill', { name: 'Permission', value: 'Send emails only' }, /No option named "Send emails only" in [a-z]{3}\d+; its options: "Full access", "Sending access"/)
+      assert.match(text(await tool('browser.fill', { name: 'Permission', value: 'Sending access' })), /filled [a-z]{3}\d+ \("Permission"\) → closed listbox .*"PERMISSION Sending access"/)
+      // An opened dialog's text is reported, not only its controls.
+      assert.match(text(await tool('browser.click', { name: 'Show key' })), /opened dialog "View API key".*text "KEY_ab12cd"/)
+      // A popup the click opened becomes a target; its closing itself is reported.
+      const opened = text(await tool('browser.click', { name: 'edit info' }))
+      const popup = /opened popup (flow-[0-9a-f]+) \(\S+\/agent-popup\)/.exec(opened)?.[1]
+      assert.ok(popup, opened)
+      assert.match(text(await tool('browser.click', { targetId: popup, name: 'Save Changes' })), /the page closed its tab/)
+      // A tabId passed as a targetId says how to attach it.
+      await tool('browser.observe', { targetId: '12345' }, /looks like a tabId.*browser\.attach \{tabId: 12345\}/)
+      // No steps with close:true closes; browser.close defaults to the last target.
+      assert.match(text(await tool('browser.act', { targetId, steps: [], close: true })), new RegExp(`closed ${targetId}`))
+      await tool('browser.act', { targetId, steps: [] }, /act requires 1–32 ordered steps, or none with close:true/)
+      const other = (await tool('browser.open', { url: `${rootUrl}/blank`, observe: false })).structuredContent.targetId
+      assert.match(text(await tool('browser.close', {})), new RegExp(other))
+    } finally {
+      await tool('browser.close', { targetId }).catch(() => {})
       await session.close()
     }
   })
@@ -2119,7 +2159,8 @@ try {
       assert.equal(inPlace.status, 'ok', JSON.stringify(inPlace))
       assert.equal(inPlace.tabId, opened.tabId)
       assert.match(inPlace.text, /REVIEW_OK/)
-      assert.match(text(await tool('javascript_tool', { tabId: opened.tabId, code: 'document.title' })), /G long/)
+      const title = await tool('browser.act', { targetId, steps: [{ type: 'evaluate', code: 'document.title' }] })
+      assert.match(title.structuredContent.results[0].result, /G long/)
     } finally {
       await tool('browser.close', { targetId })
     }
@@ -2242,7 +2283,7 @@ try {
           releasedAt = performance.now()
           if (shape.name !== 'close') return releaseWatch(key)
           closed = true
-          await tool('tabs_close', { tabId })
+          await closeTabAt(`key=${encodeURIComponent(key)}`)
         }
         const started = performance.now()
         try {
@@ -2277,7 +2318,7 @@ try {
             const closing = shape.name === 'close' &&
               new Promise((r) => setTimeout(r, 1200)).then(async () => {
                 closed = true
-                await tool('tabs_close', { tabId })
+                await closeTabAt(`key=${encodeURIComponent(key)}`)
               })
             const r = await tool('browser.act', { targetId, steps: [{ type: 'wait', text: 'Done', timeoutMs: shape.name === 'timeout' ? 2500 : 12000 }] },
               shape.name === 'close' && /failed at step 1 \(wait\): tab \d+ closed/)
@@ -2339,8 +2380,8 @@ try {
         const { targetId, tabId } = opened
         const started = performance.now()
         try {
-          const frame = await waitUntil(async () =>
-            JSON.parse(text(await tool('frames_list', { tabId }))).find((f) => f.url.includes('/watch-chat-frame')), 'chat frame')
+          const frame = { frameId: await waitUntil(async () =>
+            frameIn(text(await tool('browser.observe', { targetId })), '/watch-chat-frame'), 'chat frame') }
           if (entry === 'mcp frameId') {
             let r = (await tool('browser.watch', { targetId, frameId: frame.frameId, css: 'li.msg', count: true, intervalMs: 60000 })).structuredContent
             assert.match(r.condition, /in frame /)
@@ -2448,33 +2489,31 @@ try {
       await tool('browser.close', { targetId })
     }
   })
-  check(correctionCheck, async () => {
+  check('navigation correction: redirects and same-document readiness', async () => {
+    const opened = await openTarget(rootUrl + '/blank', false)
+    const tabId = opened.tabId
+    const navigate = (url) => act(tabId, [{ type: 'navigate', url }]).then((r) => r.structuredContent.results[0].url)
     try {
-      const escaped = await tool('navigate', { tabId: internalTabId, url: rootUrl + '/redirect' })
-      assert.ok(text(escaped).includes(rootUrl + '/blank'))
-      await tool('navigate', { tabId: internalTabId, url: rootUrl + '/blank#ready' })
-      await tool('javascript_tool', {
-        tabId: internalTabId,
-        code: `setTimeout(()=>location.href=${JSON.stringify(rootUrl + '/held-document')},0); 'scheduled'`,
-      })
+      assert.ok((await navigate(rootUrl + '/redirect')).includes(rootUrl + '/blank'))
+      await navigate(rootUrl + '/blank#ready')
+      await evaluate(tabId, `setTimeout(()=>location.href=${JSON.stringify(rootUrl + '/held-document')},0); 'scheduled'`)
       await waitUntil(() => heldScript, 'held deferred script')
       let settled = false
-      const pending = tool('navigate', { tabId: internalTabId, url: rootUrl + '/held-document#loading' })
-        .then(result => { settled = true; return { result } }, error => { settled = true; return { error } })
-      await waitUntil(async () => text(await tool('javascript_tool', {
-        tabId: internalTabId, code: 'location.hash',
-      })).includes('#loading'), 'same-document commitment while DOMContentLoaded is pending')
+      const pending = navigate(rootUrl + '/held-document#loading')
+        .then(url => { settled = true; return { url } }, error => { settled = true; return { error } })
+      await waitUntil(async () => (await evaluate(tabId, 'location.hash')) === '#loading',
+        'same-document commitment while DOMContentLoaded is pending')
       assert.equal(settled, false, 'fragment commitment is not DOMContentLoaded')
       heldScript.end('window.deferredComplete = true')
       heldScript = undefined
       const outcome = await pending
       if (outcome.error) throw outcome.error
-      assert.equal(text(outcome.result), `Navigated to ${rootUrl}/held-document#loading`)
-      assert.equal(text(await tool('javascript_tool', { tabId: internalTabId, code: 'window.deferredComplete' })), 'true')
+      assert.equal(outcome.url, `${rootUrl}/held-document#loading`)
+      assert.equal(await evaluate(tabId, 'window.deferredComplete'), true)
     } finally {
       heldScript?.end('window.deferredComplete = true')
       heldScript = undefined
-      await tool('tabs_close', { tabId: internalTabId })
+      await closeTarget(opened)
     }
   })
 
@@ -2491,10 +2530,24 @@ try {
   // Last: it closes every remaining tab. Chrome unloads the profile, and with it
   // the extension worker and its alarms, once the last window closes.
   check('Z: closing every tab keeps a window, so the extension stays connected', { exclusive: true, last: true }, async () => {
-    const listed = text(await tool('tabs_context', { all: true }))
-    const ids = [...listed.matchAll(/^ {2}[ *] \[(\d+)\]/gm)].map((m) => Number(m[1]))
-    assert.ok(ids.length > 0, `the window must list its tabs: ${listed}`)
-    for (const id of ids) await tool('tabs_close', { tabId: id })
+    // The user closes every other tab; bro then closes the last one, its own.
+    const lastUrl = rootUrl + '/blank?last'
+    const last = await openTarget(lastUrl, false)
+    await waitUntil(() => evaluatesTrue(last.tabId, 'document.readyState === "complete"'), 'last tab')
+    const devtools = await browserSession()
+    try {
+      const { targetInfos } = await devtools.send('Target.getTargets')
+      for (const page of targetInfos.filter((t) => t.type === 'page' && t.url !== lastUrl && !t.url.startsWith('chrome-extension://')))
+        await devtools.send('Target.closeTarget', { targetId: page.targetId })
+    } finally {
+      devtools.close()
+    }
+    const before = await waitUntil(async () => {
+      const listed = text(await tool('tabs_context', { all: true }))
+      return /Tabs \(1\):/.test(listed) && listed
+    }, 'only the tab bro owns')
+    assert.match(before, new RegExp(`\\[${last.tabId}\\]`), before)
+    await closeTarget(last)
     // Profile teardown follows the window close asynchronously; give it time to
     // drop the connection before asserting that it did not.
     await new Promise((r) => setTimeout(r, 3000))

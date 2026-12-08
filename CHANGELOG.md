@@ -1,5 +1,42 @@
 # Changelog
 
+## Unreleased
+
+- 15 low-level tools are removed: `tabs_create`,
+  `tabs_close`, `tabs_activate`, `navigate`, `resize_window`, `read_page`,
+  `find`, `frames_list`, `get_page_text`, `get_element_info`,
+  `wait_for_element`, `javascript_tool`, `read_console_messages`,
+  `read_network_requests` and `file_upload`. In agent runs (scripts/agent-lab)
+  agents that had them alongside `browser.*` mixed the two surfaces and made
+  more errors; with them gone, the same tasks took fewer calls. Use
+  `browser.open`/`browser.attach` for tabs, `browser.act` steps for navigate,
+  evaluate, wait and upload, `browser.observe` for refs, text and frame IDs,
+  and `browser.console.capture`/`browser.network.capture` for diagnostics.
+  Four things go with them and have no replacement: resizing the window,
+  bringing a tab to the foreground, uploading through a control that has no
+  ref (by screen coordinate), and taking over a browser-internal page such as
+  New Tab, which `browser.attach` refuses.
+- A target whose page closes its own tab is dropped and reported closed, so
+  the session's default target no longer points at a tab that is gone. Closing
+  a target with `browser.close` also clears it as the default.
+- Errors no longer name the internal extension tool that failed
+  (`browser tool read_page failed: …`); they give the reason alone.
+- A click that opens a popup window reports `opened popup <targetId>`, and a
+  page that closes its own tab in a click handler (a popup's Save) reports
+  "the page closed its tab" instead of failing to attach.
+- An ambiguous name lists each candidate's ref and where it sits (banner,
+  main), so the next call can use the ref directly.
+- `name` without `role` matches any interactive role; agents name what they
+  see, and a "button" is often a link.
+- `browser.close {}` closes the session's last target, and `browser.act` with
+  no steps and `close:true` closes it too.
+- A targetId that is a number is answered with a hint to `browser.attach` it.
+- A change report for a click that opens a dialog keeps the dialog's text, not
+  only its controls, so a value shown once (a new API key) is not lost.
+- `fill`/`select` on a custom dropdown (combobox, listbox, or a button that pops
+  up a listbox or menu) opens it and clicks the named option inside the popup
+  the control names; an unknown name lists the options and closes the popup.
+
 ## 2.3.2
 
 - bro no longer draws the "Agent is active" border and toolbar on pages it

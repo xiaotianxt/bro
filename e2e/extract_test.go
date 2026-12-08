@@ -117,7 +117,8 @@ func TestExtractFailureIsAToolErrorWithoutCleanup(t *testing.T) {
 	r := p.Wait()
 	isErrorWith(t, r, "no window")
 	equalJSON(t, r.Get("status"), `"failed"`)
-	contains(t, r.Str("error"), "tabs_create failed: no window")
+	// The reason alone: the internal tool name is not something agents can call.
+	equalJSON(t, r.Get("error"), `"no window"`)
 	ext.Quiet()
 }
 

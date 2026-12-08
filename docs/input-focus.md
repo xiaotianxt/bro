@@ -21,11 +21,9 @@ emulation fails, bro attempts to detach the debugger and reports the failure;
 it never reports successful cleanup when cleanup failed. Debugger detachment
 also invalidates frame transport state and any monitors on that attachment.
 
-`tabs_activate` remains the explicit physical foreground operation. Agents may
-choose it when genuinely needed (native UI or a foreground-sensitive workflow),
-without a mandatory confirmation prompt. Do not use it as routine preparation,
-blind error recovery, or a reason to replay an uncertain click. `active:true`
-still explicitly selects newly created tabs.
+No tool brings a tab to the foreground after it opens; `browser.open` with
+`active:true` selects the new tab. Do not use it as routine preparation, blind
+error recovery, or a reason to replay an uncertain click.
 
 ## Why not just remove activation?
 

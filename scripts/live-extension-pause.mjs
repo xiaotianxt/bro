@@ -76,7 +76,9 @@ try {
     try { return JSON.parse(await readFile(join(home, '.bro/settings.json'), 'utf8')).token } catch { return null }
   }, 'isolated broker')
   const profile = join(dir, 'profile')
-  launch(chrome, [`--user-data-dir=${profile}`, '--headless=new', '--remote-debugging-port=0',
+  // Headful, like live-refs: headless Helium never starts the navigations the
+  // extension dispatches (chrome.tabs.update), so the fixture never loads.
+  launch(chrome, [`--user-data-dir=${profile}`, '--remote-debugging-port=0',
     `--load-extension=${resolve(extension)},${foreign}`, `--disable-extensions-except=${resolve(extension)},${foreign}`,
     '--use-mock-keychain', '--no-first-run', '--no-default-browser-check', 'about:blank'])
   const devtools = await wait(async () => {
@@ -117,8 +119,9 @@ try {
   assert.ok(target)
   const opened = (await tool('browser.open', { url, active: false, observe: false })).structured
   const tabId = opened.tabId
+  const act = (...steps) => tool('browser.act', { targetId: opened.targetId, steps })
   // The fixture's iframe would reject attach; bro removes it from the page.
-  assert.equal(JSON.parse((await tool('javascript_tool', { tabId, code: 'location.origin' })).text), url)
+  assert.match((await act({ type: 'evaluate', code: 'location.origin' })).text, new RegExp(`evaluated: "?${url}`))
   assert.equal((await tool('extensions_status')).json().pause, null, 'frame removal must not pause anything')
   const inventory = (await tool('debugger_diagnose', { tabId })).json()
   assert.equal(inventory.completeness, 'not-guaranteed')
@@ -129,8 +132,8 @@ try {
   await tool('extensions_resume', { resumeToken: paused.resumeToken })
   assert.equal((await tool('extensions_status')).json().pause, null)
   assert.equal((await tool('extensions_status')).json().extensions.find(e => e.id === target.id).enabled, true)
-  await tool('navigate', { tabId, url }) // Re-injects the fixture iframe.
-  assert.equal(JSON.parse((await tool('javascript_tool', { tabId, code: 'location.origin' })).text), url)
+  // Navigating re-injects the fixture iframe.
+  assert.match((await act({ type: 'navigate', url }, { type: 'evaluate', code: 'location.origin' })).text, new RegExp(`evaluated: "?${url}`))
   console.log('PASS explicit pause/resume; re-injected iframe removed again')
   await tool('extensions_pause', { extensionId: target.id, confirmProfileWide: true, durationSeconds: 30 })
   await wait(async () => {

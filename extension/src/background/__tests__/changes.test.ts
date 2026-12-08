@@ -32,6 +32,7 @@ beforeEach(() => {
   collectedAt = undefined
   listeners.clear()
   vi.stubGlobal('chrome', {
+    tabs: { onCreated: { addListener: vi.fn(), removeListener: vi.fn() }, get: vi.fn(async (id: number) => ({ id })) },
     scripting: {
       executeScript: vi.fn(async ({ func }: { func: { name: string } }) => {
         const now = Date.now()
@@ -53,6 +54,18 @@ afterEach(() => {
 })
 
 describe('change watch', () => {
+  // A popup's Save calls window.close() in its handler: the click's last CDP
+  // call then fails because the tab is gone, and that is the click's outcome.
+  it('reports a tab the page closed during the action, and rethrows otherwise', async () => {
+    const { watchChanges } = await import('../changes.js')
+    const closing = watchChanges(1, async () => {
+      vi.mocked(chrome.tabs.get).mockRejectedValueOnce(new Error('No tab with id: 1'))
+      throw new Error('No tab with given id 1')
+    })
+    expect((await closing).changes).toMatchObject({ quiet: true, tabClosed: true })
+    await expect(watchChanges(1, async () => { throw new Error('Element is covered') })).rejects.toThrow('Element is covered')
+  })
+
   // Regression: a click that took 600 ms to prepare settled the moment it
   // returned, so its fetch's DOM update 100 ms later was never reported.
   it('counts quiet from when the action returned, not from when the watch started', async () => {

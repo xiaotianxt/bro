@@ -137,7 +137,7 @@ use the browser's extension manager directly.
   finishes after its new document closed the session.
 - `make live-refs CHECKS="password manager"` loads a fixture extension shaped
   like 1Password (closed shadow host, reused iframe, drawn at load and on focus,
-  erased on blur) and logs in through `navigate`, `find` and `computer` clicks
+  erased on blur) and logs in through `browser.act` steps and `computer` clicks
   and typing in one tab. With the removal disabled the same check fails.
 - `scripts/live-extension-pause.mjs` (disposable profile, credential-free
   fixture) verifies removal without pause, pause/resume, removal after

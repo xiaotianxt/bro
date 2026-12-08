@@ -21,6 +21,12 @@ var removedTools = map[string]bool{
 	"get_response_body": true, "extract_page": true,
 	// Merged into browser.extract / browser.click / browser.fill.
 	"browser.current.extract": true, "click_element": true, "fill_element": true, "form_input": true,
+	// Left the surface in 2.4: the targetId facade covers them, and agents that
+	// had both made more errors (scripts/agent-lab).
+	"tabs_create": true, "tabs_activate": true, "tabs_close": true,
+	"navigate": true, "resize_window": true, "read_page": true, "find": true, "frames_list": true,
+	"javascript_tool": true, "get_page_text": true, "get_element_info": true, "wait_for_element": true,
+	"read_console_messages": true, "read_network_requests": true, "file_upload": true,
 }
 
 // Tool names, descriptions, schemas and _meta are model- and adapter-facing:

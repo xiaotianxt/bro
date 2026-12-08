@@ -22,7 +22,7 @@ const CHOOSER_TIMEOUT_MS = 3_000
 // other element.
 function fileInputMode(this: Element): 'selectSingle' | 'selectMultiple' | null {
   if (!(this instanceof this.ownerDocument.defaultView!.HTMLInputElement) || this.type !== 'file') return null
-  if (this.disabled) throw new Error('file_upload: the file input is disabled')
+  if (this.disabled) throw new Error('upload: the file input is disabled')
   return this.multiple ? 'selectMultiple' : 'selectSingle'
 }
 
@@ -30,17 +30,17 @@ registerTool('file_upload', async (tabId, rawArgs) => {
   const args = argsObject(rawArgs)
   const { refId, coordinate, drop = false } = args
   if ((refId === undefined) === (coordinate === undefined))
-    throw new Error('file_upload: give exactly one of "refId" or "coordinate"')
+    throw new Error('upload: give exactly one of "refId" or "coordinate"')
   let ref: string | undefined, at: [number, number] | undefined
   if (refId !== undefined) {
-    if (typeof refId !== 'string' || !refId) throw new Error('file_upload: "refId" must be a nonempty string')
+    if (typeof refId !== 'string' || !refId) throw new Error('upload: "refId" must be a nonempty string')
     ref = refId
   } else {
-    if (!isCoordinate(coordinate)) throw new Error('file_upload: "coordinate" must be [number, number]')
+    if (!isCoordinate(coordinate)) throw new Error('upload: "coordinate" must be [number, number]')
     at = coordinate
   }
-  if (typeof drop !== 'boolean') throw new Error('file_upload: "drop" must be a boolean')
-  // The server's file_upload boundary guarantees a non-empty array of canonical paths.
+  if (typeof drop !== 'boolean') throw new Error('upload: "drop" must be a boolean')
+  // The server's upload step boundary guarantees a non-empty array of canonical paths.
   const paths = args['paths'] as string[]
   const target = ref ?? `(${at![0]}, ${at![1]})`
   const names = paths.map((path) => path.split(/[\\/]/).pop()).join(', ')
@@ -58,7 +58,7 @@ registerTool('file_upload', async (tabId, rawArgs) => {
     const input = await withRef(tabId, ref, fileInputMode)
     if (input) {
       if (paths.length > 1 && input === 'selectSingle')
-        throw new Error(`file_upload: the input accepts one file, got ${paths.length}`)
+        throw new Error(`upload: the input accepts one file, got ${paths.length}`)
       const node = await refNode(tabId, ref)
       await sendToFrame(tabId, node.frame, 'DOM.setFileInputFiles', { files: paths, backendNodeId: node.backendNodeId })
       return { content: [{ type: 'text', text: `Set ${paths.length} file(s) on ${ref}: ${names}. Observe the page's ingestion result.` }] }
@@ -82,17 +82,17 @@ registerTool('file_upload', async (tabId, rawArgs) => {
   )
   if (!chooser)
     throw new Error(
-      `file_upload: clicking ${target} opened no file chooser within ${CHOOSER_TIMEOUT_MS / 1000}s. ` +
+      `upload: clicking ${target} opened no file chooser within ${CHOOSER_TIMEOUT_MS / 1000}s. ` +
         'Target the button, drop zone, or file input a user clicks to pick files; if a menu must open ' +
         'first, click it, then target the item inside it. A page that takes files only by drag and drop needs drop: true.',
     )
   if (chooser.backendNodeId === undefined)
     throw new Error(
-      'file_upload: the page asked through showOpenFilePicker, which has no file input to fill; ' +
+      'upload: the page asked through showOpenFilePicker, which has no file input to fill; ' +
         'drop the files on its drop area instead (drop: true)',
     )
   if (paths.length > 1 && chooser.mode === 'selectSingle')
-    throw new Error(`file_upload: the page asked for one file, got ${paths.length}`)
+    throw new Error(`upload: the page asked for one file, got ${paths.length}`)
   await cdpSession.sendToSession(tabId, chooser.sessionId, 'DOM.setFileInputFiles', {
     files: paths,
     backendNodeId: chooser.backendNodeId,

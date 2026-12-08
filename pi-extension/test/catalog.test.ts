@@ -129,8 +129,8 @@ describe("bro tool catalog", () => {
 describe("prepareBroArguments", () => {
   it("injects the Pi session into tab lifecycle tools", () => {
     expect(
-      prepareBroArguments("tabs_create", { url: "https://example.com" }, { id: "session-1" }),
-    ).toEqual({ url: "https://example.com", sessionId: "session-1" });
+      prepareBroArguments("tabs_finalize", {}, { id: "session-1" }),
+    ).toEqual({ sessionId: "session-1" });
   });
 
   it("preserves an explicit session id", () => {

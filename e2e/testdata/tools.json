@@ -4,7 +4,7 @@
       "bro/capability": "interaction",
       "bro/default": true
     },
-    "description": "Run 1–32 ordered steps on a target: navigate, evaluate, wait, observe, and click/fill/select/check/press/scroll/upload. Target elements by refId, or by role + name (e.g. {type:click, role:menuitem, name:\"Read and write\"}), which resolves when the step runs and survives re-renders. Each click/fill/select/check waits for the page to settle and reports what visibly changed (opened/closed dialogs and menus, alerts, new text, navigation, including a form post it started); a click that opens a menu or dialog lists refs for its controls, so act on them without observing. \"no visible change\" means it likely missed. So chain the next steps directly: no delays and no evaluate to read the page back. Use wait only for content that arrives later. All steps validate before any effect; the first failure stops the rest. Prefer these trusted actions over evaluate, whose synthetic events frameworks like React can ignore. Covered clicks fail and name the covering element; check sets a native radio/checkbox without a pointer click. scroll moves the ref's nearest scrollable container, else the page. Native dialogs are answered as they open and reported: alerts accepted, confirm/prompt cancelled unless a dialog step before the action says accept. upload gives absolute local paths to the control a user clicks to pick files (or its file input), so a page that takes one file per form post is one call of upload/fill/click steps per file.",
+    "description": "Run 1–32 ordered steps on a target: navigate, evaluate, wait, observe, and click/fill/select/check/press/scroll/upload. Target elements by refId, or by name with optional role (e.g. {type:click, role:menuitem, name:\"Read and write\"}), which resolves when the step runs and survives re-renders. Each click/fill/select/check waits for the page to settle and reports what visibly changed (opened/closed dialogs and menus, alerts, new text, navigation, including a form post it started); a click that opens a menu or dialog lists refs for its controls, so act on them without observing. \"no visible change\" means it likely missed. So chain the next steps directly: no delays and no evaluate to read the page back. Use wait only for content that arrives later. No steps with close:true just closes the target. All steps validate before any effect; the first failure stops the rest. Prefer these trusted actions over evaluate, whose synthetic events frameworks like React can ignore. Covered clicks fail and name the covering element; check sets a native radio/checkbox without a pointer click. scroll moves the ref's nearest scrollable container, else the page. Native dialogs are answered as they open and reported: alerts accepted, confirm/prompt cancelled unless a dialog step before the action says accept. upload gives absolute local paths to the control a user clicks to pick files (or its file input), so a page that takes one file per form post is one call of upload/fill/click steps per file.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -66,12 +66,12 @@
                     "type": "string"
                   },
                   "refId": {
-                    "description": "Ref from observe or a change report. Or give role + name instead.",
+                    "description": "Ref from observe or a change report. Or give name instead, with role to narrow it.",
                     "minLength": 1,
                     "type": "string"
                   },
                   "role": {
-                    "description": "Accessible role as observe prints it, e.g. button, menuitem, option, textbox. Main frame only.",
+                    "description": "Accessible role as observe prints it, e.g. button, menuitem, option, textbox. Optional: without it the name matches any interactive role. Main frame only.",
                     "minLength": 1,
                     "type": "string"
                   },
@@ -94,12 +94,12 @@
                     "type": "string"
                   },
                   "refId": {
-                    "description": "Ref from observe or a change report. Or give role + name instead.",
+                    "description": "Ref from observe or a change report. Or give name instead, with role to narrow it.",
                     "minLength": 1,
                     "type": "string"
                   },
                   "role": {
-                    "description": "Accessible role as observe prints it, e.g. button, menuitem, option, textbox. Main frame only.",
+                    "description": "Accessible role as observe prints it, e.g. button, menuitem, option, textbox. Optional: without it the name matches any interactive role. Main frame only.",
                     "minLength": 1,
                     "type": "string"
                   },
@@ -126,12 +126,12 @@
                     "type": "string"
                   },
                   "refId": {
-                    "description": "Ref from observe or a change report. Or give role + name instead.",
+                    "description": "Ref from observe or a change report. Or give name instead, with role to narrow it.",
                     "minLength": 1,
                     "type": "string"
                   },
                   "role": {
-                    "description": "Accessible role as observe prints it, e.g. button, menuitem, option, textbox. Main frame only.",
+                    "description": "Accessible role as observe prints it, e.g. button, menuitem, option, textbox. Optional: without it the name matches any interactive role. Main frame only.",
                     "minLength": 1,
                     "type": "string"
                   },
@@ -140,6 +140,7 @@
                     "type": "string"
                   },
                   "value": {
+                    "description": "Option value or label. On a custom dropdown (combobox, listbox, popup button), the option's name: it is opened and that option clicked.",
                     "type": "string"
                   }
                 },
@@ -163,12 +164,12 @@
                     "type": "string"
                   },
                   "refId": {
-                    "description": "Ref from observe or a change report. Or give role + name instead.",
+                    "description": "Ref from observe or a change report. Or give name instead, with role to narrow it.",
                     "minLength": 1,
                     "type": "string"
                   },
                   "role": {
-                    "description": "Accessible role as observe prints it, e.g. button, menuitem, option, textbox. Main frame only.",
+                    "description": "Accessible role as observe prints it, e.g. button, menuitem, option, textbox. Optional: without it the name matches any interactive role. Main frame only.",
                     "minLength": 1,
                     "type": "string"
                   },
@@ -186,7 +187,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "key": {
-                    "description": "Key name such as Escape, Enter, Tab, ArrowDown, or a combo like Shift+Tab. Goes to the focused element; a refId or role + name is focused first.",
+                    "description": "Key name such as Escape, Enter, Tab, ArrowDown, or a combo like Shift+Tab. Goes to the focused element; a refId or name is focused first.",
                     "minLength": 1,
                     "type": "string"
                   },
@@ -196,12 +197,12 @@
                     "type": "string"
                   },
                   "refId": {
-                    "description": "Ref from observe or a change report. Or give role + name instead.",
+                    "description": "Ref from observe or a change report. Or give name instead, with role to narrow it.",
                     "minLength": 1,
                     "type": "string"
                   },
                   "role": {
-                    "description": "Accessible role as observe prints it, e.g. button, menuitem, option, textbox. Main frame only.",
+                    "description": "Accessible role as observe prints it, e.g. button, menuitem, option, textbox. Optional: without it the name matches any interactive role. Main frame only.",
                     "minLength": 1,
                     "type": "string"
                   },
@@ -273,12 +274,12 @@
                     "type": "array"
                   },
                   "refId": {
-                    "description": "Ref from observe or a change report. Or give role + name instead.",
+                    "description": "Ref from observe or a change report. Or give name instead, with role to narrow it.",
                     "minLength": 1,
                     "type": "string"
                   },
                   "role": {
-                    "description": "Accessible role as observe prints it, e.g. button, menuitem, option, textbox. Main frame only.",
+                    "description": "Accessible role as observe prints it, e.g. button, menuitem, option, textbox. Optional: without it the name matches any interactive role. Main frame only.",
                     "minLength": 1,
                     "type": "string"
                   },
@@ -361,7 +362,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "compact": {
-                    "default": true,
+                    "description": "A11y only; default true.",
                     "type": "boolean"
                   },
                   "cursor": {
@@ -370,13 +371,13 @@
                     "type": "integer"
                   },
                   "depth": {
-                    "default": 20,
+                    "description": "A11y only; default 20.",
                     "maximum": 100,
                     "minimum": 1,
                     "type": "integer"
                   },
                   "filter": {
-                    "default": "all",
+                    "description": "A11y only; default all.",
                     "enum": [
                       "all",
                       "interactive"
@@ -384,7 +385,7 @@
                     "type": "string"
                   },
                   "maxChars": {
-                    "default": 8000,
+                    "description": "Default 8000 for a11y (capped at 12000), 12000 for text; 3000 inside act.",
                     "maximum": 20000,
                     "minimum": 1,
                     "type": "integer"
@@ -414,7 +415,6 @@
             ]
           },
           "maxItems": 32,
-          "minItems": 1,
           "type": "array"
         },
         "targetId": {
@@ -451,8 +451,7 @@
             {
               "properties": {
                 "compact": {
-                  "default": true,
-                  "description": "Omit unnamed structural nodes.",
+                  "description": "Omit unnamed structural nodes. A11y only; default true.",
                   "type": "boolean"
                 },
                 "cursor": {
@@ -462,13 +461,13 @@
                   "type": "integer"
                 },
                 "depth": {
-                  "default": 20,
+                  "description": "A11y only; default 20.",
                   "maximum": 100,
                   "minimum": 1,
                   "type": "integer"
                 },
                 "filter": {
-                  "default": "all",
+                  "description": "A11y only; default all.",
                   "enum": [
                     "all",
                     "interactive"
@@ -476,8 +475,7 @@
                   "type": "string"
                 },
                 "maxChars": {
-                  "default": 8000,
-                  "description": "a11y caps at 12000; 3000 inside act.",
+                  "description": "Default 8000 for a11y (capped at 12000), 12000 for text; 3000 inside act.",
                   "maximum": 20000,
                   "minimum": 1,
                   "type": "integer"
@@ -666,7 +664,7 @@
                 "type": "string"
               },
               "compact": {
-                "default": true,
+                "description": "A11y only; default true.",
                 "type": "boolean"
               },
               "css": {
@@ -675,13 +673,13 @@
                 "type": "string"
               },
               "depth": {
-                "default": 20,
+                "description": "A11y only; default 20.",
                 "maximum": 100,
                 "minimum": 1,
                 "type": "integer"
               },
               "filter": {
-                "default": "all",
+                "description": "A11y only; default all.",
                 "enum": [
                   "all",
                   "interactive"
@@ -694,7 +692,7 @@
                 "type": "string"
               },
               "maxChars": {
-                "default": 8000,
+                "description": "Default 8000 for a11y (capped at 12000), 12000 for text; 3000 inside act.",
                 "maximum": 20000,
                 "minimum": 1,
                 "type": "integer"
@@ -771,7 +769,7 @@
       "bro/capability": "interaction",
       "bro/default": true
     },
-    "description": "Click an element by refId (from observe or a change report) or role + name. Waits for the page to settle and reports what visibly changed; a menu or dialog it opens lists its controls' refs, so click those next without observing. \"no visible change\" means it likely missed. targetId defaults to the target this session last used.",
+    "description": "Click an element by refId (from observe or a change report) or name (role optional). Waits for the page to settle and reports what visibly changed; a menu or dialog it opens lists its controls' refs, so click those next without observing. \"no visible change\" means it likely missed. targetId defaults to the target this session last used.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -786,12 +784,12 @@
           "type": "string"
         },
         "refId": {
-          "description": "Ref from observe or a change report. Or give role + name instead.",
+          "description": "Ref from observe or a change report. Or give name instead, with role to narrow it.",
           "minLength": 1,
           "type": "string"
         },
         "role": {
-          "description": "Accessible role as observe prints it, e.g. button, menuitem, option, textbox. Main frame only.",
+          "description": "Accessible role as observe prints it, e.g. button, menuitem, option, textbox. Optional: without it the name matches any interactive role. Main frame only.",
           "minLength": 1,
           "type": "string"
         },
@@ -815,13 +813,11 @@
       "additionalProperties": false,
       "properties": {
         "targetId": {
+          "description": "From browser.open. Defaults to the target this session last opened or used.",
           "minLength": 1,
           "type": "string"
         }
       },
-      "required": [
-        "targetId"
-      ],
       "type": "object"
     },
     "name": "browser.close"
@@ -952,7 +948,7 @@
       "bro/capability": "interaction",
       "bro/default": true
     },
-    "description": "Set a text field, select, or date/time input by refId or role + name; date inputs take ISO values such as 2026-12-15. Reports what visibly changed. targetId defaults to the target this session last used.",
+    "description": "Set a text field, select, custom dropdown, or date/time input by refId or name (role optional); date inputs take ISO values such as 2026-12-15. Reports what visibly changed. targetId defaults to the target this session last used.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -967,12 +963,12 @@
           "type": "string"
         },
         "refId": {
-          "description": "Ref from observe or a change report. Or give role + name instead.",
+          "description": "Ref from observe or a change report. Or give name instead, with role to narrow it.",
           "minLength": 1,
           "type": "string"
         },
         "role": {
-          "description": "Accessible role as observe prints it, e.g. button, menuitem, option, textbox. Main frame only.",
+          "description": "Accessible role as observe prints it, e.g. button, menuitem, option, textbox. Optional: without it the name matches any interactive role. Main frame only.",
           "minLength": 1,
           "type": "string"
         },
@@ -982,7 +978,7 @@
           "type": "string"
         },
         "value": {
-          "description": "Text, option value or label, or ISO date/time.",
+          "description": "Text, option value or label, or ISO date/time. On a custom dropdown (combobox, listbox, popup button), the option's name: it is opened and that option clicked.",
           "type": "string"
         }
       },
@@ -1088,8 +1084,7 @@
           "type": "boolean"
         },
         "compact": {
-          "default": true,
-          "description": "Omit unnamed structural nodes.",
+          "description": "Omit unnamed structural nodes. A11y only; default true.",
           "type": "boolean"
         },
         "cursor": {
@@ -1099,13 +1094,13 @@
           "type": "integer"
         },
         "depth": {
-          "default": 20,
+          "description": "A11y only; default 20.",
           "maximum": 100,
           "minimum": 1,
           "type": "integer"
         },
         "filter": {
-          "default": "all",
+          "description": "A11y only; default all.",
           "enum": [
             "all",
             "interactive"
@@ -1113,8 +1108,7 @@
           "type": "string"
         },
         "maxChars": {
-          "default": 8000,
-          "description": "a11y caps at 12000; 3000 inside act.",
+          "description": "Default 8000 for a11y (capped at 12000), 12000 for text; 3000 inside act.",
           "maximum": 20000,
           "minimum": 1,
           "type": "integer"
@@ -1173,8 +1167,7 @@
             {
               "properties": {
                 "compact": {
-                  "default": true,
-                  "description": "Omit unnamed structural nodes.",
+                  "description": "Omit unnamed structural nodes. A11y only; default true.",
                   "type": "boolean"
                 },
                 "cursor": {
@@ -1184,13 +1177,13 @@
                   "type": "integer"
                 },
                 "depth": {
-                  "default": 20,
+                  "description": "A11y only; default 20.",
                   "maximum": 100,
                   "minimum": 1,
                   "type": "integer"
                 },
                 "filter": {
-                  "default": "all",
+                  "description": "A11y only; default all.",
                   "enum": [
                     "all",
                     "interactive"
@@ -1198,8 +1191,7 @@
                   "type": "string"
                 },
                 "maxChars": {
-                  "default": 8000,
-                  "description": "a11y caps at 12000; 3000 inside act.",
+                  "description": "Default 8000 for a11y (capped at 12000), 12000 for text; 3000 inside act.",
                   "maximum": 20000,
                   "minimum": 1,
                   "type": "integer"
@@ -1246,7 +1238,7 @@
       "bro/capability": "interaction",
       "bro/default": true
     },
-    "description": "Press a key such as Escape (closes most menus, dialogs and pickers), Enter, Tab or ArrowDown. Goes to the focused element, or focuses refId / role + name first. Reports what visibly changed. targetId defaults to the target this session last used.",
+    "description": "Press a key such as Escape (closes most menus, dialogs and pickers), Enter, Tab or ArrowDown. Goes to the focused element, or focuses refId or name first. Reports what visibly changed. targetId defaults to the target this session last used.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -1256,7 +1248,7 @@
           "type": "boolean"
         },
         "key": {
-          "description": "Key name such as Escape, Enter, Tab, ArrowDown, or a combo like Shift+Tab. Goes to the focused element; a refId or role + name is focused first.",
+          "description": "Key name such as Escape, Enter, Tab, ArrowDown, or a combo like Shift+Tab. Goes to the focused element; a refId or name is focused first.",
           "minLength": 1,
           "type": "string"
         },
@@ -1266,12 +1258,12 @@
           "type": "string"
         },
         "refId": {
-          "description": "Ref from observe or a change report. Or give role + name instead.",
+          "description": "Ref from observe or a change report. Or give name instead, with role to narrow it.",
           "minLength": 1,
           "type": "string"
         },
         "role": {
-          "description": "Accessible role as observe prints it, e.g. button, menuitem, option, textbox. Main frame only.",
+          "description": "Accessible role as observe prints it, e.g. button, menuitem, option, textbox. Optional: without it the name matches any interactive role. Main frame only.",
           "minLength": 1,
           "type": "string"
         },
@@ -1319,7 +1311,7 @@
           "type": "integer"
         },
         "frameId": {
-          "description": "Start: watch inside this frame (a frame ID from browser.observe or frames_list), e.g. a support chat in a cross-site iframe. A ref already names its frame.",
+          "description": "Start: watch inside this frame (a frame ID from browser.observe), e.g. a support chat in a cross-site iframe. A ref already names its frame.",
           "minLength": 1,
           "type": "string"
         },
@@ -1425,7 +1417,7 @@
       "bro/capability": "visual",
       "bro/default": false
     },
-    "description": "Interact with the browser by screenshot, click, type, scroll, drag, or key input. Input temporarily emulates page focus without activating the tab/window, then restores it. No automatic foreground fallback or input replay. Use tabs_activate only when real foreground interaction is necessary.",
+    "description": "Interact with the browser by screenshot, click, type, scroll, drag, or key input. Input temporarily emulates page focus without activating the tab/window, then restores it. No automatic foreground fallback or input replay.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -1478,7 +1470,7 @@
           "type": "integer"
         },
         "refId": {
-          "description": "Ref from read_page/find; targets click, hover and scroll actions instead of coordinate.",
+          "description": "Ref from browser.observe; targets click, hover and scroll actions instead of coordinate.",
           "minLength": 1,
           "type": "string"
         },
@@ -1611,200 +1603,6 @@
     },
     "name": "extensions_status"
   },
-  "file_upload": {
-    "_meta": {
-      "bro/capability": "upload",
-      "bro/default": false
-    },
-    "description": "Choose local files through the control a user clicks to pick them. Target it by refId (an upload button, drop zone, or file input) or by coordinate (CSS pixels, as computer uses) when it has no ref. bro activates it, catches the file chooser it opens (no OS dialog appears), and fills it with paths. Pass absolute paths; the browser reads the files itself.",
-    "inputSchema": {
-      "additionalProperties": false,
-      "properties": {
-        "browserId": {
-          "description": "Target browser instanceId. Omit to use the default browser.",
-          "type": "string"
-        },
-        "coordinate": {
-          "description": "Click point when the control has no refId; give refId or coordinate, not both.",
-          "items": {
-            "type": "number"
-          },
-          "maxItems": 2,
-          "minItems": 2,
-          "type": "array"
-        },
-        "drop": {
-          "description": "Drag the files onto the target instead of clicking it, for pages that take files only by drop or through showOpenFilePicker.",
-          "type": "boolean"
-        },
-        "paths": {
-          "description": "Absolute paths of the local files to choose.",
-          "items": {
-            "minLength": 1,
-            "type": "string"
-          },
-          "minItems": 1,
-          "type": "array"
-        },
-        "refId": {
-          "minLength": 1,
-          "type": "string"
-        },
-        "tabId": {
-          "description": "Numeric tab ID.",
-          "type": "integer"
-        }
-      },
-      "required": [
-        "paths"
-      ],
-      "type": "object"
-    },
-    "name": "file_upload"
-  },
-  "find": {
-    "_meta": {
-      "bro/capability": "accessibility",
-      "bro/default": false
-    },
-    "description": "Find elements by their visible label (accessible name) words, optionally with a role word such as link or button. Returns up to 20 refs, best match first.",
-    "inputSchema": {
-      "additionalProperties": false,
-      "properties": {
-        "browserId": {
-          "description": "Target browser instanceId. Omit to use the default browser.",
-          "type": "string"
-        },
-        "description": {
-          "minLength": 1,
-          "type": "string"
-        },
-        "refId": {
-          "type": "string"
-        },
-        "tabId": {
-          "description": "Numeric tab ID to search.",
-          "type": "integer"
-        }
-      },
-      "type": "object"
-    },
-    "name": "find"
-  },
-  "frames_list": {
-    "_meta": {
-      "bro/capability": "frames",
-      "bro/default": false
-    },
-    "description": "List the main frame and child frames for a tab, including stable frameIds for frame-aware flow eval, click, fill, select, and read_text steps.",
-    "inputSchema": {
-      "additionalProperties": false,
-      "properties": {
-        "browserId": {
-          "description": "Target browser instanceId. Omit to use the default browser.",
-          "type": "string"
-        },
-        "tabId": {
-          "description": "Numeric tab ID whose frame tree should be listed.",
-          "type": "integer"
-        }
-      },
-      "type": "object"
-    },
-    "name": "frames_list"
-  },
-  "get_element_info": {
-    "_meta": {
-      "bro/capability": "accessibility",
-      "bro/default": false
-    },
-    "description": "Inspect runtime details for a page element by refId.",
-    "inputSchema": {
-      "additionalProperties": false,
-      "properties": {
-        "browserId": {
-          "description": "Target browser instanceId. Omit to use the default browser.",
-          "type": "string"
-        },
-        "refId": {
-          "minLength": 1,
-          "type": "string"
-        },
-        "tabId": {
-          "description": "Numeric tab ID.",
-          "type": "integer"
-        }
-      },
-      "type": "object"
-    },
-    "name": "get_element_info"
-  },
-  "get_page_text": {
-    "_meta": {
-      "bro/capability": "internal",
-      "bro/default": false,
-      "bro/piVisibility": "internal"
-    },
-    "description": "Extract plain text content from the current page.",
-    "inputSchema": {
-      "additionalProperties": false,
-      "properties": {
-        "browserId": {
-          "description": "Target browser instanceId. Omit to use the default browser.",
-          "type": "string"
-        },
-        "maxChars": {
-          "default": 12000,
-          "description": "Maximum number of text characters to return.",
-          "maximum": 60000,
-          "minimum": 1,
-          "type": "integer"
-        },
-        "tabId": {
-          "description": "Numeric tab ID.",
-          "type": "integer"
-        }
-      },
-      "type": "object"
-    },
-    "name": "get_page_text"
-  },
-  "javascript_tool": {
-    "_meta": {
-      "bro/capability": "advanced",
-      "bro/default": false
-    },
-    "description": "Execute JavaScript in the page context, optionally targeting a frameId from frames_list.",
-    "inputSchema": {
-      "additionalProperties": false,
-      "properties": {
-        "awaitPromise": {
-          "default": false,
-          "description": "Await any returned Promise before serializing the result.",
-          "type": "boolean"
-        },
-        "browserId": {
-          "description": "Target browser instanceId. Omit to use the default browser.",
-          "type": "string"
-        },
-        "code": {
-          "minLength": 1,
-          "type": "string"
-        },
-        "frameId": {
-          "description": "Optional child frameId from frames_list. Omit for the main frame.",
-          "minLength": 1,
-          "type": "string"
-        },
-        "tabId": {
-          "description": "Numeric tab ID to run code in.",
-          "type": "integer"
-        }
-      },
-      "type": "object"
-    },
-    "name": "javascript_tool"
-  },
   "login_form_inspect": {
     "_meta": {
       "bro/capability": "login",
@@ -1830,39 +1628,6 @@
       "type": "object"
     },
     "name": "login_form_inspect"
-  },
-  "navigate": {
-    "_meta": {
-      "bro/capability": "advanced",
-      "bro/default": false
-    },
-    "description": "Navigate a tab to a URL or through browser history.",
-    "inputSchema": {
-      "additionalProperties": false,
-      "properties": {
-        "browserId": {
-          "description": "Target browser instanceId. Omit to use the default browser.",
-          "type": "string"
-        },
-        "direction": {
-          "enum": [
-            "back",
-            "forward"
-          ],
-          "type": "string"
-        },
-        "tabId": {
-          "description": "Numeric tab ID to navigate.",
-          "type": "integer"
-        },
-        "url": {
-          "format": "uri",
-          "type": "string"
-        }
-      },
-      "type": "object"
-    },
-    "name": "navigate"
   },
   "onepassword_fill_login": {
     "_meta": {
@@ -1968,180 +1733,6 @@
     },
     "name": "onepassword_find_logins"
   },
-  "read_console_messages": {
-    "_meta": {
-      "bro/capability": "console",
-      "bro/default": false
-    },
-    "description": "Begin or read best-effort console monitoring for one tab. Prefer browser.console.capture when an action must trigger the message in a reliable one-call workflow.",
-    "inputSchema": {
-      "additionalProperties": false,
-      "properties": {
-        "browserId": {
-          "description": "Target browser instanceId. Omit to use the default browser.",
-          "type": "string"
-        },
-        "clear": {
-          "default": false,
-          "type": "boolean"
-        },
-        "tabId": {
-          "description": "Numeric tab ID.",
-          "type": "integer"
-        }
-      },
-      "type": "object"
-    },
-    "name": "read_console_messages"
-  },
-  "read_network_requests": {
-    "_meta": {
-      "bro/capability": "network",
-      "bro/default": false,
-      "bro/piVisibility": "internal"
-    },
-    "description": "Begin or read best-effort network monitoring for one tab. Monitoring is extension-memory state and may not survive model turns; prefer browser.network.capture when an action must trigger the request. Use timeoutMs 0 only for deliberate multi-call debugging.",
-    "inputSchema": {
-      "additionalProperties": false,
-      "properties": {
-        "browserId": {
-          "description": "Target browser instanceId. Omit to use the default browser.",
-          "type": "string"
-        },
-        "clear": {
-          "default": false,
-          "type": "boolean"
-        },
-        "filter": {
-          "default": "all",
-          "enum": [
-            "all",
-            "failed"
-          ],
-          "type": "string"
-        },
-        "includeDetails": {
-          "default": false,
-          "description": "Include mimeType, protocol, remote address, cache/service-worker flags, and encoded data length.",
-          "type": "boolean"
-        },
-        "includeHeaders": {
-          "default": false,
-          "description": "Include request and response headers for each entry.",
-          "type": "boolean"
-        },
-        "includePostData": {
-          "default": false,
-          "description": "Include request post body for each entry.",
-          "type": "boolean"
-        },
-        "includeTiming": {
-          "default": false,
-          "description": "Include the CDP ResourceTiming object for each entry.",
-          "type": "boolean"
-        },
-        "tabId": {
-          "description": "Numeric tab ID.",
-          "type": "integer"
-        },
-        "timeoutMs": {
-          "default": 30000,
-          "description": "Idle lifetime for best-effort monitoring. Use 0 to request no timer, but prefer browser.network.capture across model turns.",
-          "maximum": 600000,
-          "minimum": 0,
-          "type": "integer"
-        }
-      },
-      "type": "object"
-    },
-    "name": "read_network_requests"
-  },
-  "read_page": {
-    "_meta": {
-      "bro/capability": "accessibility",
-      "bro/default": false
-    },
-    "description": "Read a browser-native accessibility snapshot with inline frame trees and Shadow DOM labels. Refs are opaque, bound to tab/frame/document/node, and stable across read_page/find/a11y rereads until document change, node replacement, restart or bounded retention expiry. Reobserve after navigation or DOM replacement; never guess refs.",
-    "inputSchema": {
-      "additionalProperties": false,
-      "properties": {
-        "browserId": {
-          "description": "Target browser instanceId. Omit to use the default browser.",
-          "type": "string"
-        },
-        "compact": {
-          "default": true,
-          "type": "boolean"
-        },
-        "cursor": {
-          "description": "Continue a truncated read from its reported cursor.",
-          "maximum": 1000000,
-          "minimum": 0,
-          "type": "integer"
-        },
-        "depth": {
-          "default": 20,
-          "maximum": 100,
-          "minimum": 1,
-          "type": "integer"
-        },
-        "filter": {
-          "default": "all",
-          "enum": [
-            "all",
-            "interactive"
-          ],
-          "type": "string"
-        },
-        "maxChars": {
-          "default": 8000,
-          "maximum": 60000,
-          "minimum": 1,
-          "type": "integer"
-        },
-        "refId": {
-          "description": "Optional latest ref to scope the AX subtree within its document. Omit to include all frames.",
-          "type": "string"
-        },
-        "tabId": {
-          "description": "Numeric tab ID to read.",
-          "type": "integer"
-        }
-      },
-      "type": "object"
-    },
-    "name": "read_page"
-  },
-  "resize_window": {
-    "_meta": {
-      "bro/capability": "advanced",
-      "bro/default": false
-    },
-    "description": "Resize the browser window containing the tab.",
-    "inputSchema": {
-      "additionalProperties": false,
-      "properties": {
-        "browserId": {
-          "description": "Target browser instanceId. Omit to use the default browser.",
-          "type": "string"
-        },
-        "height": {
-          "minimum": 1,
-          "type": "integer"
-        },
-        "tabId": {
-          "description": "Numeric tab ID whose window should be resized.",
-          "type": "integer"
-        },
-        "width": {
-          "minimum": 1,
-          "type": "integer"
-        }
-      },
-      "type": "object"
-    },
-    "name": "resize_window"
-  },
   "session_name": {
     "_meta": {
       "bro/capability": "internal",
@@ -2169,50 +1760,6 @@
       "type": "object"
     },
     "name": "session_name"
-  },
-  "tabs_activate": {
-    "_meta": {
-      "bro/capability": "tabs",
-      "bro/default": false
-    },
-    "description": "Explicitly activate a tab and focus its window. Changes user focus; reserve for tasks that genuinely need the foreground, not routine input or retries.",
-    "inputSchema": {
-      "additionalProperties": false,
-      "properties": {
-        "browserId": {
-          "description": "Target browser instanceId. Omit to use the default browser.",
-          "type": "string"
-        },
-        "tabId": {
-          "description": "Numeric tab ID.",
-          "type": "integer"
-        }
-      },
-      "type": "object"
-    },
-    "name": "tabs_activate"
-  },
-  "tabs_close": {
-    "_meta": {
-      "bro/capability": "tabs",
-      "bro/default": false
-    },
-    "description": "Close a browser tab by its numeric tab ID.",
-    "inputSchema": {
-      "additionalProperties": false,
-      "properties": {
-        "browserId": {
-          "description": "Target browser instanceId. Omit to use the default browser.",
-          "type": "string"
-        },
-        "tabId": {
-          "description": "Numeric tab ID.",
-          "type": "integer"
-        }
-      },
-      "type": "object"
-    },
-    "name": "tabs_close"
   },
   "tabs_context": {
     "_meta": {
@@ -2242,38 +1789,6 @@
       "type": "object"
     },
     "name": "tabs_context"
-  },
-  "tabs_create": {
-    "_meta": {
-      "bro/capability": "tabs",
-      "bro/default": false
-    },
-    "description": "Create a new browser tab, optionally navigating to a URL.",
-    "inputSchema": {
-      "additionalProperties": false,
-      "properties": {
-        "active": {
-          "default": false,
-          "type": "boolean"
-        },
-        "browserId": {
-          "description": "Target browser instanceId. Omit to use the default browser.",
-          "type": "string"
-        },
-        "sessionId": {
-          "type": "string"
-        },
-        "url": {
-          "format": "uri",
-          "type": "string"
-        },
-        "windowId": {
-          "type": "integer"
-        }
-      },
-      "type": "object"
-    },
-    "name": "tabs_create"
   },
   "tabs_finalize": {
     "_meta": {
@@ -2468,39 +1983,5 @@
       "type": "object"
     },
     "name": "userscripts_unregister"
-  },
-  "wait_for_element": {
-    "_meta": {
-      "bro/capability": "accessibility",
-      "bro/default": false
-    },
-    "description": "Wait until an element appears by refId or description.",
-    "inputSchema": {
-      "additionalProperties": false,
-      "properties": {
-        "browserId": {
-          "description": "Target browser instanceId. Omit to use the default browser.",
-          "type": "string"
-        },
-        "description": {
-          "type": "string"
-        },
-        "refId": {
-          "type": "string"
-        },
-        "tabId": {
-          "description": "Numeric tab ID.",
-          "type": "integer"
-        },
-        "timeout": {
-          "default": 10000,
-          "maximum": 20000,
-          "minimum": 1,
-          "type": "integer"
-        }
-      },
-      "type": "object"
-    },
-    "name": "wait_for_element"
   }
 }

@@ -35,7 +35,7 @@ Ref-only `scroll` steps are also supported in `browser.act`; pair them with
 See [Input focus](input-focus.md) for current focus/rendering semantics
 and structured movement/boundary results.
 
-`read_page`, `find`, `get_element_info`, `wait_for_element`, `file_upload` and the `browser.*` interaction tools share the same ref identity/resolution mechanism. `browser.observe` exposes the same `refId`, `filter`, `depth`, `maxChars`, `cursor` and `compact` controls as `read_page`; these options are rejected with `mode: text`. `read_page` defaults to `filter: all`, `compact: true`, `depth: 20`, and a shared 8,000-character budget (3,000 for an act `observe` step); truncated output reports a `cursor` for continuation. Use `filter: interactive` for a shorter controls-only view. `compact: false` retains unnamed structural nodes. Scope `refId` narrows to its AX subtree **within its owning document**; omit it for all frame trees.
+The `browser.*` interaction tools and `computer` share one ref identity/resolution mechanism. `browser.observe` exposes the `refId`, `filter`, `depth`, `maxChars`, `cursor` and `compact` controls of the extension's internal `read_page`; these options are rejected with `mode: text`. `read_page` defaults to `filter: all`, `compact: true`, `depth: 20`, and a shared 8,000-character budget (3,000 for an act `observe` step); truncated output reports a `cursor` for continuation. Use `filter: interactive` for a shorter controls-only view. `compact: false` retains unnamed structural nodes. Scope `refId` narrows to its AX subtree **within its owning document**; omit it for all frame trees.
 
 ## Identity and failure contracts
 
