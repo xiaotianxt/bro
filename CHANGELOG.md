@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.4.0
 
 - 15 low-level tools are removed: `tabs_create`,
   `tabs_close`, `tabs_activate`, `navigate`, `resize_window`, `read_page`,
