@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.4.1
+
+- A password manager's in-page prompt (1Password's inline menu or MFA prompt)
+  no longer disappears from a tab bro opened while no agent is acting on it.
+  The render pump checked each such tab every 250 ms through the debugger, and
+  attaching the debugger removed other extensions' iframes. The pump now reads
+  visibility with a content script and leaves those iframes in place; only an
+  agent's own action removes them.
+- `bro setup` no longer leaves a Codex config that Codex refuses to load. When
+  `[mcp_servers.bro]` launched a stdio command, setup added `url` and kept
+  `command`, and Codex rejects an entry with both.
+
 ## 2.4.0
 
 - 15 low-level tools are removed: `tabs_create`,
