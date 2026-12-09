@@ -5,25 +5,15 @@ vi.mock('../cdp.js', () => ({ cdpSession: cdp }))
 
 let tab: Partial<chrome.tabs.Tab>
 let visibility: string
-let liveContext: number
-let nextContext: number
+let read: ReturnType<typeof vi.fn>
 
 beforeEach(() => {
   vi.resetModules()
   tab = { id: 5, active: true, url: 'https://example.test' }
   visibility = 'visible'
-  nextContext = 1
-  liveContext = 0
-  vi.stubGlobal('chrome', { tabs: { get: vi.fn(async () => tab) } })
-  cdp.send.mockReset().mockImplementation(async (_tab: number, method: string, params: { contextId?: number }) => {
-    if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'main' } } }
-    if (method === 'Page.createIsolatedWorld') return { executionContextId: (liveContext = nextContext++) }
-    if (method === 'Runtime.evaluate') {
-      if (params.contextId !== liveContext) throw new Error('Cannot find context with specified id')
-      return { result: { value: visibility } }
-    }
-    throw new Error(`unexpected ${method}`)
-  })
+  read = vi.fn(async () => [{ frameId: 0, result: visibility }])
+  vi.stubGlobal('chrome', { tabs: { get: vi.fn(async () => tab) }, scripting: { executeScript: read } })
+  cdp.send.mockReset()
 })
 
 describe('render state', () => {
@@ -37,6 +27,17 @@ describe('render state', () => {
     expect(await renderState(5)).toBe('hidden')
     visibility = 'visible'
     expect(await renderState(5)).toBe('painting')
+    expect(read).toHaveBeenCalledWith(expect.objectContaining({ target: { tabId: 5 }, world: 'ISOLATED' }))
+  })
+
+  // Regression: the render pump asked through the debugger every 250 ms, and
+  // attaching in a tab that showed a password manager's prompt removed it
+  // while the user was signing in.
+  it('asks the page without the debugger', async () => {
+    const { renderState } = await import('../render-state.js')
+    await renderState(5)
+    await renderState(5, 5000)
+    expect(cdp.send).not.toHaveBeenCalled()
   })
 
   it('names frozen and discarded tabs without asking the page', async () => {
@@ -45,28 +46,21 @@ describe('render state', () => {
     expect(await renderState(5)).toBe('frozen')
     tab = { ...tab, frozen: false, discarded: true }
     expect(await renderState(5)).toBe('discarded')
-    expect(cdp.send).not.toHaveBeenCalled()
+    expect(read).not.toHaveBeenCalled()
   })
 
-  it('forwards optional timeoutMs to every page read as its caller asks', async () => {
-    const { renderState } = await import('../render-state.js')
-    await renderState(5)
-    expect(cdp.send.mock.calls.map((call) => call[3])).toEqual([undefined, undefined, undefined])
-    cdp.send.mockClear()
-    liveContext = -1
-    await renderState(5, 5000)
-    expect(cdp.send.mock.calls.map((call) => call[3])).toEqual([5000, 5000, 5000, 5000])
-  })
-
-  it('reads in an isolated world it replaces when navigation destroys it', async () => {
-    const { renderState } = await import('../render-state.js')
-    expect(await renderState(5)).toBe('painting')
-    expect(await renderState(5)).toBe('painting')
-    expect(cdp.send.mock.calls.filter(([, method]) => method === 'Page.createIsolatedWorld')).toHaveLength(1)
-    liveContext = -1 // the document navigated
-    visibility = 'hidden'
-    expect(await renderState(5)).toBe('hidden')
-    expect(cdp.send.mock.calls.filter(([, method]) => method === 'Page.createIsolatedWorld')).toHaveLength(2)
+  it('bounds the read by timeoutMs when the caller passes one', async () => {
+    vi.useFakeTimers()
+    try {
+      const { renderState } = await import('../render-state.js')
+      read.mockImplementation(() => new Promise(() => {}))
+      const state = renderState(5, 5000)
+      const failed = expect(state).rejects.toThrow('tab 5 did not report its visibility within 5000 ms')
+      await vi.advanceTimersByTimeAsync(5000)
+      await failed
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

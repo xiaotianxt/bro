@@ -13,6 +13,10 @@
 // handed out oldest first; with more hidden tabs each tab gets frames less
 // often, and an action still takes what it takes with one tab open.
 //
+// The pump never removes another extension's frame (a password manager's
+// prompt): a tab that shows one gets no forced frame until an action, which
+// removes it, needs the tab. cdp.ts owns that rule.
+//
 // The tab set lives in session storage so a restarted service worker resumes
 // pumping tabs that are still open.
 
@@ -127,11 +131,7 @@ async function pump(tabId: number): Promise<void> {
     const giveBack = await captureTurn()
     const late = setTimeout(giveBack, LATE_MS)
     try {
-      await cdpSession.send(
-        tabId,
-        'Page.captureScreenshot',
-        { format: 'jpeg', quality: 1, optimizeForSpeed: true },
-      )
+      await cdpSession.captureInBackground(tabId, { format: 'jpeg', quality: 1, optimizeForSpeed: true })
     } finally {
       clearTimeout(late)
       giveBack()

@@ -29,7 +29,9 @@ export class CdpSessionClosed extends Error {}
 export class CDPSession {
   // Tracks which tabIds currently have an active debugger attachment.
   private readonly attached = new Map<number, boolean>()
-  private readonly attaching = new Map<number, Promise<void>>()
+  // An attach in flight, and whether it may remove other extensions' frames
+  // (an action's may; the render pump's, background work, may not).
+  private readonly attaching = new Map<number, { operation: Promise<void>; removesForeignFrames: boolean }>()
   private readonly detaching = new Map<number, Promise<void>>()
 
   // Event subscribers: tabId → eventName → Set of callbacks
@@ -86,14 +88,19 @@ export class CDPSession {
   /**
    * Attaches the debugger after any previous attachment has finished detaching.
    */
-  async ensure(tabId: number): Promise<void> {
-    await this.detaching.get(tabId)
-    if (this.attached.get(tabId)) return
-
-    const pending = this.attaching.get(tabId)
-    if (pending) return pending
-    const operation = this.attach(tabId)
-    this.attaching.set(tabId, operation)
+  async ensure(tabId: number, removeForeignFrames = true): Promise<void> {
+    for (;;) {
+      await this.detaching.get(tabId)
+      if (this.attached.get(tabId)) return
+      const pending = this.attaching.get(tabId)
+      if (!pending) break
+      if (pending.removesForeignFrames || !removeForeignFrames) return pending.operation
+      // A background attach gives up on a foreign frame; an action attaches
+      // after it, removing the frame.
+      await pending.operation.catch(() => {})
+    }
+    const operation = this.attach(tabId, removeForeignFrames)
+    this.attaching.set(tabId, { operation, removesForeignFrames: removeForeignFrames })
     try {
       await operation
     } finally {
@@ -101,7 +108,7 @@ export class CDPSession {
     }
   }
 
-  private async attach(tabId: number): Promise<void> {
+  private async attach(tabId: number, removeForeignFrames: boolean): Promise<void> {
     const blockReason = await getDebuggerTargetBlockReason(tabId)
     if (blockReason) {
       throw new Error(
@@ -114,10 +121,17 @@ export class CDPSession {
     // shown such frames, remove them before attaching too. A failure here (a
     // frozen tab, say) is not final: the rejection path below removes again
     // and reports.
-    if (this.foreignFrameTabs.has(tabId)) await removeForeignExtensionFrames(tabId).catch(() => 0)
+    if (removeForeignFrames && this.foreignFrameTabs.has(tabId)) {
+      await removeForeignExtensionFrames(tabId).catch(() => 0)
+      // A background command a foreign frame rejected may have left a session
+      // Chrome kept (sendAttached); it would make this attach fail as taken.
+      await this.detachDebugger(tabId)
+    }
     let failure = await this.attachDebugger(tabId)
     if (failure !== undefined && isForeignExtensionRejection(failure)) {
       this.foreignFrameTabs.add(tabId)
+      // Background work leaves the page as the user sees it.
+      if (!removeForeignFrames) throw new Error(formatDebuggerAttachError(tabId, failure))
       // A password manager's in-page iframe; removing it is page-local and
       // needs no reload or extension pause. See foreign-frames.ts.
       let removed: number
@@ -167,7 +181,7 @@ export class CDPSession {
   }
 
   private async detachAttachment(tabId: number, reason: string): Promise<void> {
-    await this.attaching.get(tabId)
+    await this.attaching.get(tabId)?.operation
     // Child-session IDs become unusable as soon as detachment starts, not when
     // its callback happens to arrive. The next ensure waits for this operation.
     this.markDetached(tabId, reason)
@@ -214,6 +228,16 @@ export class CDPSession {
   }
 
   /**
+   * A capture for background work (the render pump). It never removes another
+   * extension's frame: where one is in the page it fails instead, and the
+   * frame stays for the user until an action needs the tab.
+   */
+  async captureInBackground(tabId: number, params: object): Promise<void> {
+    await this.ensure(tabId, false)
+    await this.captureInTurn(tabId, params, undefined, true)
+  }
+
+  /**
    * One Page.captureScreenshot per tab at a time. Chrome takes a clipped
    * capture by emulating a smaller viewport while it runs; a capture that
    * starts meanwhile saves that emulated viewport as the one to restore, and
@@ -221,9 +245,9 @@ export class CDPSession {
    * half again the next time). The render pump, an input's composited frame
    * and the screenshot tools all capture, so the turn is taken here.
    */
-  private captureInTurn<T>(tabId: number, params?: object, timeoutMs?: number): Promise<T> {
+  private captureInTurn<T>(tabId: number, params?: object, timeoutMs?: number, background = false): Promise<T> {
     const previous = this.captures.get(tabId) ?? Promise.resolve()
-    const capture = previous.then(() => this.sendAttached<T>(tabId, 'Page.captureScreenshot', params, undefined, timeoutMs))
+    const capture = previous.then(() => this.sendAttached<T>(tabId, 'Page.captureScreenshot', params, undefined, timeoutMs, background))
     const done = capture.then(() => {}, () => {})
     this.captures.set(tabId, done)
     void done.then(() => {
@@ -275,6 +299,7 @@ export class CDPSession {
     params?: object,
     sessionId?: string,
     timeoutMs?: number,
+    background = false,
   ): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       let settled = false
@@ -311,7 +336,12 @@ export class CDPSession {
               // Invalidate frame sessions and monitors together for root and
               // child commands. Never replay input across a new attachment.
               const reason = `CDP command "${method}" found the session closed: ${message}`
-              if (foreign) {
+              if (foreign && background) {
+                // Removing the frame is an action's to do: the next attach
+                // removes it and clears a session Chrome may have kept.
+                this.foreignFrameTabs.add(tabId)
+                this.markDetached(tabId, reason)
+              } else if (foreign) {
                 // Chrome may reject the command yet keep the session; only a
                 // real detach keeps the next attach from finding it taken.
                 this.foreignFrameTabs.add(tabId)

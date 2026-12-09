@@ -1456,6 +1456,38 @@ try {
       await tool('browser.close', { targetId: opened.targetId })
     }
   })
+  // Regression: the render pump attached the debugger to every tab bro opened
+  // every 250 ms, and each attach removed a password manager's prompt, so a
+  // user signing in to a tab an agent had handed over lost it to an idle bro.
+  check('password manager prompt stays in an idle tab bro opened', async () => {
+    const url = `${rootUrl}/password-manager?idle`
+    const opened = (await tool('browser.open', { url, observe: false })).structuredContent
+    targets.set(opened.tabId, opened.targetId)
+    const devtools = await browserSession()
+    try {
+      // browser.open without observe returns before the navigation commits.
+      const page = await waitUntil(() => devtools.page(url).catch(() => false), 'page target')
+      // DOM.getDocument pierces the closed shadow root the menu lives in.
+      const menuShown = async () =>
+        JSON.stringify(await devtools.send('DOM.getDocument', { depth: -1, pierce: true }, page)).includes('menu.html')
+      // An action removes the menu drawn at load; the tab is then one where
+      // bro has seen a foreign frame.
+      await evaluate(opened.tabId, 'document.title').catch((e) => { throw new Error(`first action: ${e.message}`) })
+      assert.equal(await menuShown(), false, 'an action removes the menu')
+      // The user reloads and the password manager draws its menu again.
+      await devtools.send('Page.reload', {}, page)
+      await waitUntil(menuShown, 'menu after reload')
+      await new Promise((r) => setTimeout(r, 2000))
+      assert.equal(await menuShown(), true, 'idle bro removed the menu')
+      // The next action still works, removing the menu as before.
+      assert.equal(await evaluate(opened.tabId, 'out.textContent').catch((e) => { throw new Error(`action after reload: ${e.message}`) }), 'SIGNED_OUT')
+      assert.equal(await menuShown(), false)
+    } finally {
+      devtools.close()
+      targets.delete(opened.tabId)
+      await tool('browser.close', { targetId: opened.targetId })
+    }
+  })
   check('native dialogs are answered, reported, and never hang the tab', async () => {
     const opened = (await tool('browser.open', { url: `${rootUrl}/dialogs`, observe: false })).structuredContent
     const act = async (steps) => text(await tool('browser.act', { targetId: opened.targetId, steps }))

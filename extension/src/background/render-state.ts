@@ -8,6 +8,12 @@
 // visibility is what Chrome actually rendered for, so a live tab is judged by
 // it, read in bro's isolated world, where page scripts that fake visibility
 // cannot reach.
+//
+// The read is a content script, not a debugger command: the render pump asks
+// every few hundred milliseconds, and attaching the debugger in a tab that
+// shows another extension's frame means removing that frame (cdp.ts). A tab
+// the user is looking at must never lose a password manager's prompt to a
+// check that only asks whether it is visible.
 
 import { cdpSession } from './cdp.js'
 
@@ -19,14 +25,10 @@ import { cdpSession } from './cdp.js'
  */
 export type RenderState = 'painting' | 'hidden' | 'frozen' | 'discarded'
 
-// Isolated world per tab; a navigation destroys it with its document.
-const worlds = new Map<number, number>()
-cdpSession.onDetach((tabId) => worlds.delete(tabId))
-
 /**
- * `timeoutMs`, when provided, bounds each CDP visibility read without detaching
- * the session. Input holds the tab's input queue while it asks, so it passes a
- * timeout; the render pump runs in the background and passes none.
+ * `timeoutMs`, when provided, bounds the visibility read. Input holds the
+ * tab's input queue while it asks, so it passes a timeout; the render pump
+ * runs in the background and passes none.
  */
 export async function renderState(tabId: number, timeoutMs?: number): Promise<RenderState> {
   return (
@@ -172,44 +174,30 @@ export async function inLivePage<Args extends unknown[], Result>(
 }
 
 async function documentVisibility(tabId: number, timeoutMs?: number): Promise<string> {
-  const known = worlds.get(tabId)
-  if (known !== undefined) {
-    try {
-      return await visibilityIn(tabId, known, timeoutMs)
-    } catch (error) {
-      if (!/Cannot find context/.test(String(error))) throw error
-      // The document navigated and took its isolated world with it.
-      worlds.delete(tabId)
-    }
+  const read = chrome.scripting.executeScript({
+    target: { tabId },
+    world: 'ISOLATED',
+    injectImmediately: true,
+    func: () => document.visibilityState,
+  })
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const bounded =
+    timeoutMs === undefined
+      ? read
+      : Promise.race([
+          read,
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(
+              () => reject(new Error(`tab ${tabId} did not report its visibility within ${timeoutMs} ms`)),
+              timeoutMs,
+            )
+          }),
+        ])
+  try {
+    const [frame] = await bounded
+    if (typeof frame?.result !== 'string') throw new Error(`visibility read returned ${JSON.stringify(frame?.result)}`)
+    return frame.result
+  } finally {
+    clearTimeout(timer)
   }
-  const { frameTree } = await cdpSession.send<{ frameTree: { frame: { id: string } } }>(
-    tabId,
-    'Page.getFrameTree',
-    undefined,
-    timeoutMs,
-  )
-  const world = await cdpSession.send<{ executionContextId: number }>(
-    tabId,
-    'Page.createIsolatedWorld',
-    { frameId: frameTree.frame.id, worldName: 'bro-render-state', grantUniveralAccess: false },
-    timeoutMs,
-  )
-  worlds.set(tabId, world.executionContextId)
-  return visibilityIn(tabId, world.executionContextId, timeoutMs)
-}
-
-async function visibilityIn(tabId: number, contextId: number, timeoutMs?: number): Promise<string> {
-  const reply = await cdpSession.send<{
-    result: { value?: unknown }
-    exceptionDetails?: { text: string }
-  }>(
-    tabId,
-    'Runtime.evaluate',
-    { expression: 'document.visibilityState', contextId, returnByValue: true },
-    timeoutMs,
-  )
-  if (reply.exceptionDetails) throw new Error(`visibility read failed: ${reply.exceptionDetails.text}`)
-  if (typeof reply.result.value !== 'string')
-    throw new Error(`visibility read returned ${JSON.stringify(reply.result.value)}`)
-  return reply.result.value
 }

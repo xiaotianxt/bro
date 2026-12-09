@@ -60,6 +60,58 @@ describe('CDP attachment lifecycle', () => {
     expect(chrome.debugger.sendCommand).toHaveBeenCalledWith({ tabId: 42 }, 'Runtime.evaluate', {})
   })
 
+  // Regression: the render pump's attach removed a password manager's prompt
+  // from a tab the agent had handed to the user, every 250 ms.
+  it('leaves a foreign frame to the user in background work; the next action removes it', async () => {
+    const { cdpSession } = await import('../cdp.js')
+    rejectAttach(1)
+    removeFrames([1])
+    await expect(cdpSession.captureInBackground(42, {})).rejects.toThrow(foreignRejection)
+    expect(chrome.scripting.executeScript).not.toHaveBeenCalled()
+    await cdpSession.send(42, 'Runtime.evaluate')
+    expect(chrome.scripting.executeScript).toHaveBeenCalledTimes(1)
+    expect(chrome.debugger.sendCommand).toHaveBeenCalledWith({ tabId: 42 }, 'Runtime.evaluate', {})
+  })
+
+  it('leaves a frame that rejects a background capture, and the next action clears the kept session', async () => {
+    const { cdpSession } = await import('../cdp.js')
+    removeFrames([1])
+    vi.mocked(chrome.debugger.sendCommand).mockImplementation(async (_target, method) => {
+      if (method === 'Page.captureScreenshot') throw new Error(foreignRejection)
+      return {}
+    })
+    await expect(cdpSession.captureInBackground(42, {})).rejects.toThrow('Chrome closed the debugger session')
+    await Promise.resolve()
+    expect(chrome.scripting.executeScript).not.toHaveBeenCalled()
+    expect(chrome.debugger.detach).not.toHaveBeenCalled()
+    await cdpSession.send(42, 'Runtime.evaluate')
+    expect(chrome.scripting.executeScript).toHaveBeenCalledTimes(1)
+    expect(chrome.debugger.detach).toHaveBeenCalledTimes(1)
+    expect(chrome.debugger.attach).toHaveBeenCalledTimes(2)
+  })
+
+  it('attaches for an action that arrives while a background attach is failing on a foreign frame', async () => {
+    const { cdpSession } = await import('../cdp.js')
+    removeFrames([1])
+    const first = deferred()
+    let calls = 0
+    vi.mocked(chrome.debugger.attach).mockImplementation((_target, _version, done) => {
+      if (calls++ > 0) return done!()
+      void first.promise.then(() => {
+        Object.assign(chrome.runtime, { lastError: { message: foreignRejection } })
+        done!()
+        Object.assign(chrome.runtime, { lastError: undefined })
+      })
+    })
+    const background = cdpSession.captureInBackground(42, {})
+    const action = cdpSession.send(42, 'Runtime.evaluate')
+    first.resolve()
+    await expect(background).rejects.toThrow(foreignRejection)
+    await action
+    expect(chrome.scripting.executeScript).toHaveBeenCalledTimes(1)
+    expect(chrome.debugger.sendCommand).toHaveBeenCalledWith({ tabId: 42 }, 'Runtime.evaluate', {})
+  })
+
   it('guides cross-extension recovery when no frame could be removed, without sending or replaying input', async () => {
     const { cdpSession } = await import('../cdp.js')
     rejectAttach(Infinity)
