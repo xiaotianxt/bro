@@ -74,6 +74,41 @@ url = "http://example.test/mcp"
 	}
 }
 
+// Codex refuses its whole config when an entry has both url and a stdio
+// command, so moving a stdio entry to HTTP drops the stdio keys.
+func TestConfigureCodexReplacesAStdioEntry(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	before := `[mcp_servers.bro]
+command = "/path/to/bro-stdio-proxy.mjs"
+args = ["--port", "3500"]
+cwd = "/tmp"
+env_vars = ["BRO_MCP_URL"]
+tool_timeout_sec = 90
+
+[mcp_servers.bro.env]
+BRO_PROXY_LOG = "/tmp/proxy.log"
+
+[mcp_servers.bro.tools.computer]
+approval_mode = "approve"
+`
+	if err := os.WriteFile(path, []byte(before), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	configure(t, path)
+	got, _ := os.ReadFile(path)
+	text := string(got)
+	for _, want := range []string{`url = "http://127.0.0.1:3500/mcp"`, `Authorization = "Bearer tok"`, "tool_timeout_sec = 90", "[mcp_servers.bro.tools.computer]", `approval_mode = "approve"`} {
+		if !strings.Contains(text, want) {
+			t.Errorf("config lost %q:\n%s", want, text)
+		}
+	}
+	for _, gone := range []string{"command", "args", "cwd", "env_vars", "[mcp_servers.bro.env]", "BRO_PROXY_LOG"} {
+		if strings.Contains(text, gone) {
+			t.Errorf("config kept %q:\n%s", gone, text)
+		}
+	}
+}
+
 func TestConfigureCodexRefusesLayoutsItCannotEdit(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
 	before := "mcp_servers = { bro = { url = \"http://old/mcp\" } }\n"

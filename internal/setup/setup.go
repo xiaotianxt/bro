@@ -140,8 +140,9 @@ func editCodexConfig(existing, serverURL, authorization string) string {
 		line := lines[i]
 		if isHeader(line) {
 			section = headerName(line)
-			if section == "mcp_servers.bro.http_headers" {
-				// Dropped; rewritten after [mcp_servers.bro].
+			// http_headers is rewritten after [mcp_servers.bro]; env belongs to a
+			// stdio launch, which Codex refuses alongside url.
+			if section == "mcp_servers.bro.http_headers" || section == "mcp_servers.bro.env" {
 				for i+1 < len(lines) && !isHeader(lines[i+1]) {
 					i++
 				}
@@ -155,7 +156,8 @@ func editCodexConfig(existing, serverURL, authorization string) string {
 				for i+1 < len(lines) && !isHeader(lines[i+1]) {
 					i++
 					switch keyName(lines[i]) {
-					case "url", "bearer_token_env_var", "http_headers":
+					// The stdio keys go too: Codex rejects an entry with url and command.
+					case "url", "bearer_token_env_var", "http_headers", "command", "args", "env", "env_vars", "cwd":
 					default:
 						body = append(body, lines[i])
 					}
@@ -200,8 +202,10 @@ func verifyCodexConfig(text, serverURL, authorization string) error {
 	if bro["url"] != serverURL || headers["Authorization"] != authorization {
 		return errors.New("an unsupported layout defines mcp_servers.bro")
 	}
-	if _, ok := bro["bearer_token_env_var"]; ok {
-		return errors.New("bearer_token_env_var is still set")
+	for _, key := range []string{"bearer_token_env_var", "command", "args", "env", "env_vars", "cwd"} {
+		if _, ok := bro[key]; ok {
+			return fmt.Errorf("%s is still set", key)
+		}
 	}
 	return nil
 }
