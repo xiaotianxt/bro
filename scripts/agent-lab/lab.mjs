@@ -147,10 +147,10 @@ async function mintCodexAuth() {
   const pool = JSON.parse(await readFile(resolve(process.env.HOME, '.pi/agent/codex-pool.json'), 'utf8'))
   const account = pool.accounts.find((a) => a.id === 'default')
   const secret = await new Promise((ok, fail) => {
-    const p = spawn('keychain-secret', ['get', 'pi-codex-pool', account.id], { stdio: ['ignore', 'pipe', 'inherit'] })
+    const p = spawn('secret', ['get', 'pi-codex-pool', account.id], { stdio: ['ignore', 'pipe', 'inherit'] })
     let v = ''
     p.stdout.on('data', (c) => (v += c))
-    p.on('close', (code) => (code === 0 ? ok(v.trim()) : fail(new Error('keychain-secret failed'))))
+    p.on('close', (code) => (code === 0 ? ok(v.trim()) : fail(new Error('secret get failed'))))
   })
   const r = await fetch(pool.endpoint, { method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json', originator: 'pi' },
     body: JSON.stringify({ client_id: 'app_EMoamEEZ73f0CkXaXp7hrann', grant_type: 'refresh_token', refresh_token: secret }) })
