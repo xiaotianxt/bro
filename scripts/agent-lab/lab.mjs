@@ -10,7 +10,7 @@ import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
-import { createServer } from 'node:http'
+import { createServer, request as httpRequest } from 'node:http'
 import { resolve } from 'node:path'
 import { scenarios } from './scenarios.mjs'
 
@@ -132,9 +132,35 @@ launch(chromeBinary, [`--user-data-dir=${profile}`, '--remote-debugging-port=0',
 }
 await until(async () => (await (await fetch(`http://127.0.0.1:${port}/health`)).json()).extensionCount > 0, 'extension', 40000)
 
-const mcpUrl = `http://127.0.0.1:${port}/mcp`
-const claudeConfig = resolve(out, 'mcp-claude.json')
-await writeFile(claudeConfig, JSON.stringify({ mcpServers: { bro: { type: 'http', url: mcpUrl, headers: { Authorization: `Bearer ${token}` } } } }), { mode: 0o600 })
+// Agents reach bro through a timing proxy at /<run id>/mcp, so each run
+// records how long bro itself took per tool call, apart from model time.
+const toolTimes = new Map() // run id -> [{ tool, ms }]
+const proxy = createServer((req, res) => {
+  const [, run] = req.url.split('/')
+  const chunks = []
+  req.on('data', (c) => chunks.push(c))
+  req.on('end', () => {
+    const body = Buffer.concat(chunks)
+    let tool
+    try {
+      const m = JSON.parse(body.toString())
+      if (m.method === 'tools/call') tool = m.params?.name
+    } catch {}
+    const started = performance.now()
+    const upstream = httpRequest({ host: '127.0.0.1', port, path: '/mcp', method: req.method, headers: { ...req.headers, host: `127.0.0.1:${port}` } }, (up) => {
+      res.writeHead(up.statusCode, up.headers)
+      up.pipe(res)
+      up.on('end', () => {
+        if (tool) toolTimes.set(run, [...(toolTimes.get(run) ?? []), { tool, ms: Math.round(performance.now() - started) }])
+      })
+    })
+    upstream.on('error', (error) => res.destroy(error))
+    upstream.end(body)
+  })
+})
+proxy.listen(0, '127.0.0.1')
+await once(proxy, 'listening')
+const mcpUrlFor = (run) => `http://127.0.0.1:${proxy.address().port}/${run}/mcp`
 
 // Codex runs from an empty CODEX_HOME, so the user's config (other MCP
 // servers, their real bro) never loads into an experiment.
@@ -170,9 +196,13 @@ delete process.env.BRO_LAB_CODEX_AUTH
 // ---- agents ----
 // Each adapter starts one headless agent with only bro's tools and returns its
 // final answer plus the bro calls it made and which of them returned errors.
-function runAgent(agent, prompt, transcript) {
+async function runAgent(agent, prompt, transcript, run) {
   const [kind, model] = agent.split(':')
   let bin, args, env = {}
+  const mcpUrl = mcpUrlFor(run)
+  const claudeConfig = resolve(out, `mcp-${run}.json`)
+  if (kind === 'claude' || kind === 'claudenew')
+    await writeFile(claudeConfig, JSON.stringify({ mcpServers: { bro: { type: 'http', url: mcpUrl, headers: { Authorization: `Bearer ${token}` } } } }), { mode: 0o600 })
   if (kind === 'claude' || kind === 'claudenew') {
     // claudenew is the Claude Code build the desktop app ships, which can
     // differ from the CLI in how it fills schema defaults.
@@ -266,13 +296,14 @@ await Promise.all(Array.from({ length: concurrency }, async () => {
     const entry = { scenario: name, state: scenario.init() }
     states.set(id, entry)
     const prompt = scenario.prompt(`${fixtureRoot}/${name}/?run=${id}`)
-    const r = await runAgent(agent, prompt, resolve(out, `${id}.jsonl`))
+    const r = await runAgent(agent, prompt, resolve(out, `${id}.jsonl`), id)
+    const times = toolTimes.get(id) ?? []
     const pass = Boolean(scenario.verify(entry.state, r.answer))
-    const row = { id, agent, scenario: name, pass, ms: r.ms, code: r.code, calls: r.calls.length,
+    const row = { id, agent, scenario: name, pass, ms: r.ms, broMs: times.reduce((t, c) => t + c.ms, 0), toolTimes: times, code: r.code, calls: r.calls.length,
       errors: r.errors.length, cost: r.cost, turns: r.turns, answer: r.answer.slice(0, 200), errorTexts: r.errors, state: entry.state }
     results.push(row)
     await writeFile(resolve(out, 'results.json'), JSON.stringify(results, null, 2))
-    console.log(`${pass ? 'PASS' : 'FAIL'} ${name.padEnd(7)} ${agent.padEnd(14)} calls=${row.calls} errors=${row.errors} ${Math.round(r.ms / 1000)}s ${r.errors.map((e) => e.slice(0, 90)).join(' | ')}`)
+    console.log(`${pass ? 'PASS' : 'FAIL'} ${name.padEnd(7)} ${agent.padEnd(14)} calls=${row.calls} errors=${row.errors} ${Math.round(r.ms / 1000)}s bro=${(row.broMs / 1000).toFixed(1)}s ${r.errors.map((e) => e.slice(0, 90)).join(' | ')}`)
   }
 }))
 
@@ -280,13 +311,14 @@ await Promise.all(Array.from({ length: concurrency }, async () => {
 const key2 = (r) => `${r.scenario}\t${r.agent}`
 const groups = new Map()
 for (const r of results) groups.set(key2(r), [...(groups.get(key2(r)) ?? []), r])
-console.log('\nscenario\tagent\tpass\tcalls(avg)\terrors(avg)')
+console.log('\nscenario\tagent\tpass\tcalls(avg)\terrors(avg)\tms(avg)\tbroMs(avg)')
 for (const [k, rs] of [...groups].sort()) {
   const avg = (f) => (rs.reduce((s, r) => s + f(r), 0) / rs.length).toFixed(1)
-  console.log(`${k}\t${rs.filter((r) => r.pass).length}/${rs.length}\t${avg((r) => r.calls)}\t${avg((r) => r.errors)}`)
+  console.log(`${k}\t${rs.filter((r) => r.pass).length}/${rs.length}\t${avg((r) => r.calls)}\t${avg((r) => r.errors)}\t${avg((r) => r.ms)}\t${avg((r) => r.broMs)}`)
 }
 
 fixtures.close()
+proxy.close()
 for (const c of children.reverse()) { try { process.kill(-c.pid, 'SIGTERM') } catch {} }
 await new Promise((r) => setTimeout(r, 1500))
 for (const c of children) { try { process.kill(-c.pid, 'SIGKILL') } catch {} }

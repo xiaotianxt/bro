@@ -170,4 +170,74 @@ setTimeout(async () => { const t = await (await fetch('api/total' + location.sea
       'GET /api/total': (state) => ({ text: state.total }),
     },
   },
+
+  // A signup form with many plain fields, one field checked by the server as
+  // it is typed, and a State list the Country choice fills in later: every
+  // fill pays bro's settle, and the dependent fields must still land.
+  form: {
+    prompt: (url) => `Open ${url} and register this customer: first name Ada, last name Lovelace, email ada@example.org, phone 555-0142, address 12 Analytical Way, city Springfield, country United States, state Oregon, ZIP 97001. Accept the terms and submit. Reply with the customer number shown after submitting.`,
+    init: () => ({ customers: [] }),
+    verify: (state, answer) => {
+      const c = state.customers[0]
+      return state.customers.length === 1 && answer.includes(c.number) && c.first === 'Ada' && c.last === 'Lovelace' &&
+        c.email === 'ada@example.org' && c.phone === '555-0142' && c.address === '12 Analytical Way' && c.city === 'Springfield' &&
+        c.country === 'US' && c.state === 'OR' && c.zip === '97001' && c.terms === true
+    },
+    routes: {
+      '/': () => page('Register customer', `<header><b>Ledger</b><span>Customers</span></header>
+<main><h1>New customer</h1><form id="f" novalidate>
+${[['first', 'First name'], ['last', 'Last name'], ['email', 'Email'], ['phone', 'Phone'], ['address', 'Street address'], ['city', 'City']]
+    .map(([id, label]) => `<label for="${id}">${label}</label><input id="${id}" autocomplete="off">`).join('')}
+<p id="emailstatus" role="status"></p>
+<label for="country">Country</label><select id="country"><option value="">Choose…</option><option value="CA">Canada</option><option value="US">United States</option></select>
+<label for="state">State / province</label><select id="state" disabled><option value="">Choose a country first</option></select>
+<label for="zip">ZIP / postal code</label><input id="zip" autocomplete="off">
+<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="terms"> I accept the terms</label>
+<div style="margin-top:16px"><button id="submit">Create customer</button></div><p id="err" role="alert"></p></form>
+<div id="done" hidden><h2>Customer created</h2><p>Customer number <b id="number"></b></p></div></main>`, `
+let timer
+email.addEventListener('input', () => { clearTimeout(timer); emailstatus.textContent = 'Checking…'
+  timer = setTimeout(async () => { const r = await (await fetch('api/email' + location.search + '&e=' + encodeURIComponent(email.value))).json()
+    emailstatus.textContent = r.ok ? 'Email available' : 'Email already registered' }, 300) })
+const regions = { US: [['CA', 'California'], ['OR', 'Oregon'], ['WA', 'Washington']], CA: [['BC', 'British Columbia'], ['ON', 'Ontario']] }
+country.addEventListener('change', async () => { state.disabled = true; state.innerHTML = '<option value="">Loading…</option>'
+  await (await fetch('api/regions' + location.search)).text()
+  state.innerHTML = '<option value="">Choose…</option>' + (regions[country.value] ?? []).map(([v, l]) => '<option value="' + v + '">' + l + '</option>').join('')
+  state.disabled = !country.value })
+f.onsubmit = async (e) => { e.preventDefault()
+  const v = (id) => document.getElementById(id).value
+  const data = { first: v('first'), last: v('last'), email: v('email'), phone: v('phone'), address: v('address'), city: v('city'), country: v('country'), state: v('state'), zip: v('zip'), terms: terms.checked }
+  if (!data.terms || !data.state) { err.textContent = !data.terms ? 'Accept the terms to continue.' : 'Choose a state.'; return }
+  const r = await (await fetch('api/customers' + location.search, { method: 'POST', body: JSON.stringify(data) })).json()
+  f.hidden = true; done.hidden = false; number.textContent = r.number }
+`),
+      'GET /api/email': () => ({ json: { ok: true } }),
+      'GET /api/regions': () => ({ text: 'ok' }),
+      'POST /api/customers': (state, body) => {
+        const c = { ...JSON.parse(body), number: `C-${random()}` }
+        state.customers.push(c)
+        return { json: { number: c.number } }
+      },
+    },
+  },
+
+  // A large table above the control the task needs, so every full
+  // accessibility-tree read is expensive.
+  big: {
+    prompt: (url) => `Open ${url} and archive invoice INV-04417 (use its Archive button). Reply "done" when it is archived.`,
+    init: () => ({ archived: [] }),
+    verify: (state) => state.archived.length === 1 && state.archived[0] === 'INV-04417',
+    routes: {
+      '/': (state) => page('Invoices', `<header><b>Ledger</b><span>Invoices</span></header><main><h1>Invoices</h1>
+<p>${state.archived.length ? 'Archived: ' + state.archived.join(', ') : 'Nothing archived yet.'}</p>
+<table><tr><th>Invoice</th><th>Customer</th><th>Amount</th><th>Status</th><th></th></tr>
+${Array.from({ length: 6000 }, (_, i) => { const id = 'INV-' + String(i).padStart(5, '0')
+  return `<tr><td>${id}</td><td>Customer ${i % 97}</td><td>$${(i * 37) % 9000}.00</td><td>${i % 3 ? 'Paid' : 'Open'}</td><td><button aria-label="Archive ${id}" data-id="${id}">Archive</button></td></tr>` }).join('')}
+</table></main>`, `
+document.querySelector('table').addEventListener('click', async (e) => { const b = e.target.closest('button[data-id]'); if (!b) return
+  await fetch('api/archive' + location.search, { method: 'POST', body: b.dataset.id }); b.closest('tr').querySelector('td:nth-child(4)').textContent = 'Archived'; b.disabled = true
+  const log = document.querySelector('main > p'); log.textContent = (log.textContent.startsWith('Archived: ') ? log.textContent + ', ' : 'Archived: ') + b.dataset.id })`),
+      'POST /api/archive': (state, body) => { state.archived.push(body); return { json: {} } },
+    },
+  },
 }
