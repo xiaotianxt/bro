@@ -64,6 +64,10 @@ let token = ''
 const log = await open(resolve(output, 'processes.log'), 'a')
 const processes = []
 let rootUrl, crossUrl, socket, client, heldScript, heldFrame
+// G churn: while armed, the page's /g-read-gate request (sent synchronously
+// from inside observe's read of the main frame) commits the held iframe and is
+// answered only once the new iframe document asks for /g-frame-committed.
+let churnGate
 // Watch fixtures change only once the test releases their key, after it has
 // seen the watch start; a change before the start would race the watch.
 // A key holds the pending /watch-release response or, once released, true.
@@ -148,6 +152,26 @@ const fixture = (req, res) => {
   }
   if (url.pathname === '/g-held-frame') {
     heldFrame = res
+    return
+  }
+  if (url.pathname === '/g-read-gate') {
+    if (!churnGate || churnGate.res || churnGate.committed) {
+      res.end('')
+      return
+    }
+    churnGate.res = res
+    heldFrame.end('<!doctype html><title>Late frame</title><p>LATE_FRAME</p><script src="/g-frame-committed"></script>')
+    heldFrame = undefined
+    return
+  }
+  if (url.pathname === '/g-frame-committed') {
+    res.setHeader('Content-Type', 'application/javascript')
+    res.end('')
+    // A check that timed out has already cleared the gate.
+    if (churnGate) {
+      churnGate.committed = true
+      churnGate.res.end('')
+    }
     return
   }
   if (url.pathname === '/g-long') {
@@ -289,11 +313,17 @@ const fixture = (req, res) => {
     return
   }
   if (url.pathname === '/g-churn') {
-    // A large main document keeps collection busy while an iframe commits a
-    // held navigation, so the frame inventory changes mid-observation.
+    // An iframe commits a held navigation while the main document is being
+    // read, so the frame inventory changes mid-observation. Observe sizes the
+    // main frame with document.getElementsByTagName('*') in the page's own
+    // world, after it has listed the frames; the page turns that call into a
+    // synchronous /g-read-gate request, so the read cannot continue until the
+    // iframe has committed. The iframe is cross-site: its process commits
+    // while this one is blocked in the request.
     // Trailing sections verify that incremental large-page reads still surface
     // unread landmarks and headings after 20,000 rows.
-    send(`<!doctype html><title>G churn</title><iframe id="f" title="Churn" src="/blank"></iframe>
+    send(`<!doctype html><title>G churn</title><iframe id="f" title="Churn" src="${crossUrl}/blank"></iframe>
+    <script>(()=>{const all=document.getElementsByTagName.bind(document);document.getElementsByTagName=(tag)=>{if(tag==='*'){const gate=new XMLHttpRequest();gate.open('GET','/g-read-gate',false);gate.send()}return all(tag)}})()</script>
     <ul>${Array.from({ length: 20000 }, (_, i) => `<li><button>Row ${i}</button></li>`).join('')}</ul>
     <section aria-label="Trailing"><h2>Trailing</h2><p>TRAILING_OK</p></section>
     <footer>End</footer>`)
@@ -2581,7 +2611,7 @@ try {
     // tools forever, which keeps the harness process alive after the suite ends.
     let pinging = true
     try {
-      await tool('browser.act', { targetId, steps: [{ type: 'evaluate', code: "(()=>{document.querySelector('#f').src='/g-held-frame';return 1})()" }] })
+      await tool('browser.act', { targetId, steps: [{ type: 'evaluate', code: `(()=>{document.querySelector('#f').src=${JSON.stringify(crossUrl + '/g-held-frame')};return 1})()` }] })
       await waitUntil(() => heldFrame, 'held iframe navigation')
       const started = performance.now()
       const pingLats = []
@@ -2593,14 +2623,11 @@ try {
           await new Promise((r) => setTimeout(r, 100))
         }
       })()
-      const observing = tool('browser.observe', { targetId, maxChars: 2000 })
-      // Commit the iframe's new document while the main tree is being collected.
-      setTimeout(() => {
-        heldFrame.end('<!doctype html><title>Late frame</title><p>LATE_FRAME</p>')
-        heldFrame = undefined
-      }, 150)
-      const first = text(await observing)
+      // The iframe's new document commits inside this read: see /g-churn.
+      churnGate = {}
+      const first = text(await tool('browser.observe', { targetId, maxChars: 2000 }))
       const elapsed = Math.round(performance.now() - started)
+      assert.ok(churnGate.committed, 'observe no longer sizes the main frame through the page world; move the /g-churn gate to a call it still makes')
       assert.equal(first.split('\n')[0], 'document changed during observe; reread', `${elapsed}ms: ${first.slice(0, 200)}`)
       assert.equal(first.split('\n')[1], 'Frames: 2')
       assert.ok(first.length <= 2000)
@@ -2631,6 +2658,8 @@ try {
       pinging = false
       heldFrame?.end('')
       heldFrame = undefined
+      if (churnGate?.res && !churnGate.committed) churnGate.res.end('')
+      churnGate = undefined
       await tool('browser.close', { targetId })
     }
   })
