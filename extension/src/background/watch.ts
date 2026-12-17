@@ -436,7 +436,7 @@ export async function probe(tabId: number, cmd: ProbeCommand & { resolve?: boole
     if (cmd.resolve) {
       try {
         const ref =
-          target.refId ?? (await resolveNamed(tabId, target.role!, target.name!, located?.frameId ?? target.frameId))
+          target.refId ?? (await resolveNamed(tabId, target.role!, target.name!, located?.frameId ?? target.frameId, undefined, false))
         await pin(tabId, cmd.watchId, ref)
         result.resolved = await describeNode(tabId, ref)
         const pinned = await inPage(tabId, frameId, cmd)

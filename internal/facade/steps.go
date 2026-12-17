@@ -89,6 +89,25 @@ type step struct {
 	timeoutMs  int64
 	accept     bool
 	promptText *string
+	// brief: another field step follows this one in the same act, so the
+	// extension may skip the quiet wait when the fill visibly did nothing
+	// beyond setting the value. Set at execution, never parsed.
+	brief bool
+	// verify: refs and values the run's earlier brief steps set, checked
+	// after this, the run's last field step, settles.
+	verify []any
+}
+
+// fieldStep reports whether s only sets a form field's value.
+func (s step) fieldStep() bool {
+	if s.kind != stepRef && s.kind != stepNamed {
+		return false
+	}
+	switch s.action.kind {
+	case actFill, actSelect, actCheck:
+		return true
+	}
+	return false
 }
 
 func (s step) kindName() string {
@@ -465,7 +484,14 @@ func (f *Facade) runStep(ctx context.Context, s session, st step, observeBudget 
 		return f.actElement(ctx, s, map[string]any{}, refAction{kind: actPress, key: st.key})
 	case stepRef:
 		if act || st.action.kind == actPress || st.action.kind == actUpload {
-			return f.actElement(ctx, s, map[string]any{"refId": st.refID}, st.action)
+			args := map[string]any{"refId": st.refID}
+			if st.brief {
+				args["brief"] = true
+			}
+			if len(st.verify) > 0 {
+				args["verify"] = st.verify
+			}
+			return f.actElement(ctx, s, args, st.action)
 		}
 		// batch.flow rejects refs at parse time; this path keeps the
 		// extension's direct ref tools for completeness.
@@ -481,6 +507,12 @@ func (f *Facade) runStep(ctx context.Context, s session, st step, observeBudget 
 		args := map[string]any{"name": st.name}
 		if st.role != "" {
 			args["role"] = st.role
+		}
+		if st.brief {
+			args["brief"] = true
+		}
+		if len(st.verify) > 0 {
+			args["verify"] = st.verify
 		}
 		return f.actElement(ctx, s, args, st.action)
 	case stepScroll:

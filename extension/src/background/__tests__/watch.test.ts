@@ -92,7 +92,8 @@ describe('watch probe', () => {
       .mockResolvedValueOnce(page({ targetLost: true, records: [{ at: 1, met: false }] }) as never)
       .mockResolvedValueOnce(page({ records: [{ at: 2, met: true, snippet: 'Done' }] }) as never)
     const result = await probe(1, cmd({ kind: 'node', role: 'status', name: 'Job 1' }, true))
-    expect(a11y.resolveNamed).toHaveBeenCalledWith(1, 'status', 'Job 1', undefined)
+    // A probe is not an action: it may not force the frame an AX query needs.
+    expect(a11y.resolveNamed).toHaveBeenCalledWith(1, 'status', 'Job 1', undefined, undefined, false)
     expect(a11y.withRef).toHaveBeenCalledWith(1, 'r9', expect.any(Function), ['__bro_watch_pin_w1'])
     expect(result.targetLost).toBe(false)
     expect(result.resolved).toEqual({ role: 'status', name: 'Job 1' })

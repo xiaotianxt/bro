@@ -167,12 +167,14 @@ func TestActStepsReportChangesOneLinePerStep(t *testing.T) {
 	click := ext.NextTool("act_element")
 	equalJSON(t, click.Args, `{"refId":"kqx12","action":"click"}`)
 	ext.Reply(click, `{"refId":"kqx12","changes":{"settledMs":420,"quiet":true,"opened":["menu \"Access\""],"controls":["kqx20 menuitem \"Read and write\""],"moreControls":"observe kqx19 for 3 more"}}`)
+	// A field step with another field step after it may skip the quiet wait.
 	for _, c := range []struct {
 		ref     string
 		checked bool
-	}{{"kqx13", true}, {"kqx14", false}} {
+		brief   string
+	}{{"kqx13", true, `,"brief":true`}, {"kqx14", false, ``}} {
 		check := ext.NextTool("act_element")
-		equalJSON(t, check.Args, fmt.Sprintf(`{"refId":%q,"action":"check","checked":%v}`, c.ref, c.checked))
+		equalJSON(t, check.Args, fmt.Sprintf(`{"refId":%q,"action":"check","checked":%v%s}`, c.ref, c.checked, c.brief))
 		ext.Reply(check, fmt.Sprintf(`{"refId":%q,"changes":{"settledMs":400,"quiet":true}}`, c.ref))
 	}
 	named := ext.NextTool("act_element")
@@ -215,6 +217,66 @@ func TestActStepsReportChangesOneLinePerStep(t *testing.T) {
 		t.Fatalf("rendered observe: %q", r.Text)
 	}
 	equalJSON(t, keys(r.Structured), `["content","targetId"]`)
+}
+
+func TestActWaitsInFullAfterTheLastFieldStepOfARun(t *testing.T) {
+	s := startServer(t)
+	ext := s.connectExt(t, "a")
+	c := s.client(t)
+	target := openBlank(t, c, ext)
+
+	p := c.Start("browser.act", j(`{"targetId":%q,"steps":[
+		{"type":"fill","refId":"kqx1","value":"Ada"},
+		{"type":"select","name":"Country","value":"United States"},
+		{"type":"fill","name":"ZIP","value":"97001"},
+		{"type":"click","name":"Create customer"},
+		{"type":"fill","refId":"kqx9","value":"note"}]}`, target))
+	// Brief steps return the value the page kept; the run's last field step
+	// checks them after it settles and reports the ones the page changed.
+	calls := []struct{ args, reply string }{
+		{`{"refId":"kqx1","action":"fill","value":"Ada","brief":true}`,
+			`{"refId":"kqx1","set":"Ada","changes":{"settledMs":60,"quiet":true}}`},
+		{`{"name":"Country","action":"select","value":"United States","brief":true}`,
+			`{"refId":"kqx2","set":"US","changes":{"settledMs":60,"quiet":true}}`},
+		{`{"name":"ZIP","action":"fill","value":"97001","verify":[{"refId":"kqx1","set":"Ada"},{"refId":"kqx2","set":"US"}]}`,
+			`{"refId":"kqx3","changes":{"settledMs":420,"quiet":true,"overwritten":["kqx1 now \"ADA\""]}}`},
+		{`{"name":"Create customer","action":"click"}`,
+			`{"refId":"kqx4","changes":{"settledMs":400,"quiet":true}}`},
+		{`{"refId":"kqx9","action":"fill","value":"note"}`,
+			`{"refId":"kqx9","changes":{"settledMs":400,"quiet":true}}`},
+	}
+	for _, c := range calls {
+		call := ext.NextTool("act_element")
+		equalJSON(t, call.Args, c.args)
+		ext.Reply(call, c.reply)
+	}
+	r := p.Wait()
+	equalJSON(t, r.Get("status"), `"ok"`)
+	if !strings.Contains(r.Text, "filled kqx3 (\"ZIP\") → page changed earlier fields: kqx1 now \"ADA\" (settled 420ms)") {
+		t.Fatalf("rendered act:\n%s", r.Text)
+	}
+}
+
+func TestActChecksOnlyTheLastValueAFieldWasGivenInARun(t *testing.T) {
+	s := startServer(t)
+	ext := s.connectExt(t, "a")
+	c := s.client(t)
+	target := openBlank(t, c, ext)
+
+	p := c.Start("browser.act", j(`{"targetId":%q,"steps":[
+		{"type":"fill","refId":"kqx1","value":"Ada"},
+		{"type":"fill","refId":"kqx1","value":"Bea"},
+		{"type":"fill","refId":"kqx2","value":"x"}]}`, target))
+	for _, c := range []struct{ args, reply string }{
+		{`{"refId":"kqx1","action":"fill","value":"Ada","brief":true}`, `{"refId":"kqx1","set":"Ada","changes":{"settledMs":60,"quiet":true}}`},
+		{`{"refId":"kqx1","action":"fill","value":"Bea","brief":true}`, `{"refId":"kqx1","set":"Bea","changes":{"settledMs":60,"quiet":true}}`},
+		{`{"refId":"kqx2","action":"fill","value":"x","verify":[{"refId":"kqx1","set":"Bea"}]}`, `{"refId":"kqx2","changes":{"settledMs":400,"quiet":true}}`},
+	} {
+		call := ext.NextTool("act_element")
+		equalJSON(t, call.Args, c.args)
+		ext.Reply(call, c.reply)
+	}
+	equalJSON(t, p.Wait().Get("status"), `"ok"`)
 }
 
 func TestActScrollNamesTheElementThatMoved(t *testing.T) {

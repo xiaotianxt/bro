@@ -15,6 +15,7 @@ import { getBrowserFrames, sendToFrame, type BrowserFrame } from '../frames.js'
 import { withInput, type Input } from '../input.js'
 import { scrollAndObserve, scrollerFor } from '../scroll.js'
 import { watchChanges } from '../changes.js'
+import { inLivePage } from '../render-state.js'
 import { dispatchTool } from '../tool-registry.js'
 import { pressKey } from './computer.js'
 
@@ -756,6 +757,24 @@ function setValue(this: Element, value: string, checkable = false): void {
     )
 }
 
+// Serialized into the page: a form control's checked state or value, or
+// undefined for a radio, which a later step in its group unchecks.
+function fieldValue(this: Element): string | boolean | undefined {
+  const input = this as HTMLInputElement
+  if (input.type === 'radio') return undefined
+  if (input.type === 'checkbox') return input.checked
+  return String(input.value ?? '')
+}
+
+// Serialized into the page: null when the control still holds what a brief
+// step set, else what it holds now, quoted; a password stays redacted.
+function fieldChange(this: Element, set: string | boolean): string | null {
+  const input = this as HTMLInputElement
+  const now = input.type === 'checkbox' ? input.checked : String(input.value ?? '')
+  if (now === set) return null
+  return input.type === 'password' ? 'a different value' : JSON.stringify(now)
+}
+
 export async function refTool(name: string, tabId: number, raw: unknown): Promise<ToolResult> {
   const args = argsObject(raw)
   const ref = stringArg(args, 'refId')
@@ -870,12 +889,51 @@ export async function waitAX(tabId: number, raw: unknown): Promise<ToolResult> {
   return { ...textResult('Element did not become visible before the deadline.'), isError: true }
 }
 
-async function mainTree(tabId: number, frameId?: string): Promise<{ main: BrowserFrame; nodes: AXNode[] }> {
+async function mainFrame(tabId: number, frameId?: string): Promise<BrowserFrame> {
   const main = (await getBrowserFrames(tabId)).find((frame) =>
     frameId === undefined ? !frame.parentId : frame.id === frameId,
   )
   if (!main) throw new Error(frameId === undefined ? 'Main frame unavailable' : `Frame ${frameId} not found; observe to read current frame IDs`)
   await sendToFrame(tabId, main, 'Accessibility.enable', {})
+  return main
+}
+
+// Accessibility.queryAXTree filters in the renderer and returns only the
+// matches, where getFullAXTree serializes every node: on a 100k-node page a
+// query took about 1 s and the full read about 6 s through chrome.debugger,
+// with the full read's decode stalling the service worker for every tab.
+// Names match exactly, case and spacing included. Without a name or role it
+// returns the whole subtree of backendNodeId, ignored nodes included.
+//
+// Chrome answers a query after the next frame it draws, and a tab that is not
+// painting draws none until asked: the query never returns. So the queries go
+// out first and one frame is captured after them, as an input's composited
+// frame is. Forcing a frame is an action's privilege (render-pump.ts), so
+// only act paths query; a watch probe reads the full tree.
+async function queryTrees(
+  tabId: number,
+  frame: BrowserFrame,
+  queries: { accessibleName?: string; role?: string; backendNodeId?: number }[],
+): Promise<AXNode[][]> {
+  if (!queries.length) return []
+  const root = queries.some((query) => query.backendNodeId === undefined) ? await documentNode(tabId, frame) : undefined
+  const answers = Promise.all(queries.map((query) =>
+    sendToFrame<{ nodes: AXNode[] }>(tabId, frame, 'Accessibility.queryAXTree', { ...query, backendNodeId: query.backendNodeId ?? root })))
+  const drawn = cdpSession.send(tabId, 'Page.captureScreenshot', { format: 'jpeg', quality: 1, optimizeForSpeed: true })
+  const [found] = await Promise.all([answers, drawn])
+  return found.map((answer) => answer.nodes)
+}
+
+// The document node of the frame's CDP session: the frame's own document only
+// for a main frame or an out-of-process frame. A same-process child frame
+// shares its parent's session, so callers query main frames alone.
+async function documentNode(tabId: number, frame: BrowserFrame): Promise<number> {
+  const { root } = await sendToFrame<{ root: { backendNodeId: number } }>(tabId, frame, 'DOM.getDocument', { depth: 0 })
+  return root.backendNodeId
+}
+
+async function mainTree(tabId: number, frameId?: string): Promise<{ main: BrowserFrame; nodes: AXNode[] }> {
+  const main = await mainFrame(tabId, frameId)
   const { nodes } = await sendToFrame<{ nodes: AXNode[] }>(
     tabId,
     main,
@@ -890,8 +948,9 @@ const normalize = (value: unknown) => String(value ?? '').trim().replace(/\s+/g,
 // Resolved at execution, not from an earlier observation, so a target that
 // re-rendered between observe and act still resolves. Main frame unless a
 // frame is named (a watch's target frame). Roles
-// and names come from the same AX tree observe prints. An exact accessible
-// name wins; otherwise a unique substring match. Ambiguity fails instead of
+// and names come from the same AX tree observe prints. A unique visible match
+// for the name as written (case and spacing included) wins, then a name equal
+// up to case and spacing, then a unique substring match. Ambiguity fails instead of
 // guessing, and so does a near-miss role: when the role has no match, the
 // error names the roles found. Without a role, any interactive role matches.
 // within: DOM ids of the elements a match must sit inside (a dropdown's popup).
@@ -901,18 +960,33 @@ export async function resolveNamed(
   name: string,
   frameId?: string,
   within?: string[],
+  acting = true,
 ): Promise<string> {
-  const { main, nodes } = await mainTree(tabId, frameId)
+  return (await resolveNamedNode(tabId, role, name, frameId, within, acting)).ref
+}
+
+// The full tree resolveNamedNode read, when it read one: the caller's
+// pre-action layer set can come from it instead of a second read.
+interface Resolved {
+  ref: string
+  nodes?: AXNode[]
+}
+
+async function resolveNamedNode(
+  tabId: number,
+  role: string | undefined,
+  name: string,
+  frameId?: string,
+  within?: string[],
+  acting = true,
+): Promise<Resolved> {
   const wanted = normalize(name)
-  const visibleMatches = async (withRole: (role: string) => boolean): Promise<AXNode[]> => {
-    const named = nodes.filter(
-      (node) => !node.ignored && node.backendDOMNodeId !== undefined && withRole(normalize(node.role?.value)),
-    )
-    const exact = named.filter((node) => normalize(node.name?.value) === wanted)
-    const candidates = exact.length ? exact : named.filter((node) => normalize(node.name?.value).includes(wanted))
+  const wantedRole = role === undefined ? undefined : normalize(role)
+  const withWantedRole = (found: string) => (wantedRole === undefined ? INTERACTIVE.has(found) : found === wantedRole)
+  const shownIn = async (frame: BrowserFrame, candidates: AXNode[]): Promise<AXNode[]> => {
     const visible: AXNode[] = []
     for (const node of candidates) {
-      const shown = await callNode(tabId, main, node.backendDOMNodeId!, function (this: Element, within: string[] | null) {
+      const shown = await callNode(tabId, frame, node.backendDOMNodeId!, function (this: Element, within: string[] | null) {
         if (within && !within.some((id) => document.getElementById(id)?.contains(this))) return false
         const r = this.getBoundingClientRect()
         return r.width > 0 && r.height > 0 && getComputedStyle(this).visibility === 'visible'
@@ -921,10 +995,37 @@ export async function resolveNamed(
     }
     return visible
   }
+  const refIn = (frame: BrowserFrame, node: AXNode) => {
+    const target = { frameId: frame.id, loaderId: frame.loaderId, backendNodeId: node.backendDOMNodeId! }
+    const ref = snapshots.handle(tabId, target)
+    snapshots.publish(tabId, new Map([[ref, target]]))
+    return ref
+  }
+  // Exactly one visible control with the name as written, case and spacing
+  // included, is the answer: it wins over controls whose names match only up
+  // to case or spacing. Everything else (no match, several, a substring) goes
+  // to the full read, which owns those answers and their errors. Only an
+  // action queries (queryTrees).
+  if (frameId === undefined && acting) {
+    const main = await mainFrame(tabId)
+    const [found] = await queryTrees(tabId, main, [{ accessibleName: name.trim(), ...(role !== undefined && { role: role.trim() }) }])
+    const exact = found!
+      .filter((node) => !node.ignored && node.backendDOMNodeId !== undefined && withWantedRole(normalize(node.role?.value)))
+    const visible = exact.length ? await shownIn(main, exact) : []
+    if (visible.length === 1) return { ref: refIn(main, visible[0]!) }
+  }
+  const { main, nodes } = await mainTree(tabId, frameId)
+  const visibleMatches = async (withRole: (role: string) => boolean): Promise<AXNode[]> => {
+    const named = nodes.filter(
+      (node) => !node.ignored && node.backendDOMNodeId !== undefined && withRole(normalize(node.role?.value)),
+    )
+    const exact = named.filter((node) => normalize(node.name?.value) === wanted)
+    const candidates = exact.length ? exact : named.filter((node) => normalize(node.name?.value).includes(wanted))
+    return shownIn(main, candidates)
+  }
   const describe = (node: AXNode) => `${String(node.role?.value)} ${JSON.stringify(String(node.name?.value ?? ''))}`
-  const wantedRole = role === undefined ? undefined : normalize(role)
   const what = role ?? 'interactive element'
-  const visible = await visibleMatches((found) => (wantedRole === undefined ? INTERACTIVE.has(found) : found === wantedRole))
+  const visible = await visibleMatches(withWantedRole)
   if (!visible.length) {
     const others = wantedRole === undefined ? [] : await visibleMatches((found) => found !== wantedRole && INTERACTIVE.has(found))
     throw new Error(
@@ -933,12 +1034,7 @@ export async function resolveNamed(
         : `No visible ${what} named "${name}"; observe to read current names`,
     )
   }
-  const refFor = (node: AXNode) => {
-    const target = { frameId: main.id, loaderId: main.loaderId, backendNodeId: node.backendDOMNodeId! }
-    const ref = snapshots.handle(tabId, target)
-    snapshots.publish(tabId, new Map([[ref, target]]))
-    return ref
-  }
+  const refFor = (node: AXNode) => refIn(main, node)
   if (visible.length > 1) {
     // Each candidate's ref and where it sits, so the caller picks one in its
     // next call: names alone cannot tell identical controls apart.
@@ -960,7 +1056,7 @@ export async function resolveNamed(
         .join(', ')}; act on one by its ref`,
     )
   }
-  return refFor(visible[0]!)
+  return { ref: refFor(visible[0]!), nodes }
 }
 
 const CONTEXT_ROLES = new Set(['banner', 'navigation', 'main', 'contentinfo', 'complementary', 'region', 'form', 'search', 'dialog', 'alertdialog'])
@@ -985,6 +1081,39 @@ const isLayer = (node: AXNode) =>
   !node.ignored && node.backendDOMNodeId !== undefined && LAYER_ROLES.has(String(node.role?.value))
 const layerIds = (nodes: AXNode[]) => new Set(nodes.filter(isLayer).map((node) => node.backendDOMNodeId!))
 
+// Serialized into the page. The layer roles of the elements on screen: a role
+// token, a <dialog>, or a select shown as a list, through open shadow roots,
+// with display:contents counted as shown, as the AX tree counts it. A
+// superset of the AX tree's unignored layers, so a role absent here has none.
+function shownLayerRoles(roles: string[]): string[] {
+  const found = new Set<string>()
+  const visit = (root: Document | ShadowRoot): void => {
+    for (const el of root.querySelectorAll('*')) {
+      if (el.shadowRoot) visit(el.shadowRoot)
+      const tokens = (el.getAttribute('role') ?? '').toLowerCase().split(/\s+/)
+      if (el.tagName === 'DIALOG') tokens.push('dialog')
+      if (el.tagName === 'SELECT' && (el.hasAttribute('multiple') || el.hasAttribute('size'))) tokens.push('listbox')
+      const role = tokens.find((token) => roles.includes(token) && !found.has(token))
+      if (!role) continue
+      const shown = typeof el.checkVisibility === 'function' ? el.checkVisibility() : el.getClientRects().length > 0
+      if (shown || getComputedStyle(el).display === 'contents') found.add(role)
+    }
+  }
+  visit(document)
+  return [...found]
+}
+
+// The main frame's layers, grouped by role. Each role query computes names
+// and roles across the whole page (about 0.7 s at 100k nodes), so only the
+// roles the page shows are queried; most actions start with none.
+async function layerNodes(tabId: number, main: BrowserFrame): Promise<AXNode[]> {
+  const [frame] = await inLivePage({ target: { tabId, frameIds: [0] }, world: 'ISOLATED', func: shownLayerRoles, args: [[...LAYER_ROLES]] })
+  const roles = (frame?.result ?? []) as string[]
+  if (!roles.length) return []
+  const found = await queryTrees(tabId, main, roles.map((role) => ({ role })))
+  return found.flat().filter(isLayer)
+}
+
 // Refs for the controls of layers that were not in the tree before the click,
 // so the next step can act on a just-opened menu or dialog without observing.
 // Outermost new layers only; a long layer lists its first controls and its
@@ -993,28 +1122,25 @@ async function openedControls(
   tabId: number,
   before: Set<number>,
 ): Promise<{ controls?: string[]; moreControls?: string }> {
-  const { main, nodes } = await mainTree(tabId)
-  const byId = new Map(nodes.map((node) => [node.nodeId, node]))
-  const fresh = nodes.filter((node) => isLayer(node) && !before.has(node.backendDOMNodeId!))
-  const inside = new Set<string>()
+  const main = await mainFrame(tabId)
+  const fresh = (await layerNodes(tabId, main)).filter((node) => !before.has(node.backendDOMNodeId!))
+  // Each fresh layer's subtree, read alone: a layer inside another's subtree
+  // is part of that outer layer, and its controls are listed with it.
+  const subtrees = await queryTrees(tabId, main, fresh.map((layer) => ({ backendNodeId: layer.backendDOMNodeId! })))
+  const nested = new Set(subtrees.flatMap((nodes, i) =>
+    nodes.filter((node) => node.backendDOMNodeId !== fresh[i]!.backendDOMNodeId).map((node) => node.backendDOMNodeId)))
   const layers: AXNode[] = []
   const controls: AXNode[] = []
-  const visit = (node: AXNode, root: boolean): void => {
-    if (!root && inside.has(node.nodeId)) return
-    inside.add(node.nodeId)
-    const role = String(node.role?.value)
-    if (!root && !node.ignored && node.backendDOMNodeId !== undefined && INTERACTIVE.has(role) && !LAYER_ROLES.has(role))
-      controls.push(node)
-    for (const id of node.childIds ?? []) {
-      const child = byId.get(id)
-      if (child) visit(child, false)
-    }
-  }
-  for (const layer of fresh) {
-    if (inside.has(layer.nodeId)) continue
+  fresh.forEach((layer, i) => {
+    if (nested.has(layer.backendDOMNodeId)) return
     layers.push(layer)
-    visit(layer, true)
-  }
+    for (const node of subtrees[i]!) {
+      const role = String(node.role?.value)
+      if (node.backendDOMNodeId !== layer.backendDOMNodeId && !node.ignored && node.backendDOMNodeId !== undefined &&
+        INTERACTIVE.has(role) && !LAYER_ROLES.has(role))
+        controls.push(node)
+    }
+  })
   if (!controls.length) return {}
   const refs = new Map<string, RefTarget>()
   const register = (node: AXNode) => {
@@ -1112,11 +1238,10 @@ export async function actElement(tabId: number, raw: unknown): Promise<ToolResul
   const args = argsObject(raw)
   const action = stringArg(args, 'action')
   const targeted = args['refId'] !== undefined || args['name'] !== undefined
-  const ref = !targeted
+  const resolved = !targeted || args['refId'] !== undefined
     ? undefined
-    : args['refId'] !== undefined
-      ? stringArg(args, 'refId')
-      : await resolveNamed(tabId, args['role'] === undefined ? undefined : stringArg(args, 'role'), stringArg(args, 'name'))
+    : await resolveNamedNode(tabId, args['role'] === undefined ? undefined : stringArg(args, 'role'), stringArg(args, 'name'))
+  const ref = !targeted ? undefined : resolved?.ref ?? stringArg(args, 'refId')
   let act: () => Promise<unknown>
   let files: string[] | undefined
   const custom = (action === 'fill' || action === 'select') && ref ? await customSelect(tabId, ref) : false
@@ -1152,9 +1277,43 @@ export async function actElement(tabId: number, raw: unknown): Promise<ToolResul
     if (!tool) throw new Error(`Unsupported act_element action ${action}`)
     act = () => refTool(tool, tabId, toolArgs)
   }
-  const before = action === 'click' || action === 'press' ? layerIds((await mainTree(tabId)).nodes) : undefined
-  const { changes } = await watchChanges(tabId, act)
+  const before = action === 'click' || action === 'press'
+    ? layerIds(resolved?.nodes ?? (await layerNodes(tabId, await mainFrame(tabId))))
+    : undefined
+  // A brief step (another field step follows) skips the quiet wait only for a
+  // native control in the main frame: the watch sees mutations there alone,
+  // and a custom select opens a popup. Its value as the page left it right
+  // after the fill comes back, so the run's last field step can check it.
+  const brief = args['brief'] === true && !custom && ref !== undefined &&
+    (action === 'fill' || action === 'select' || action === 'check') &&
+    !(await refNode(tabId, ref)).frame.parentId
+  let set: string | boolean | undefined
+  const run = act
+  if (brief) act = async () => {
+    await run()
+    set = await withRef(tabId, ref!, fieldValue)
+  }
+  const { changes } = await watchChanges(tabId, act, brief)
   let report = changes
+  // Values earlier brief steps of this run set that the page has since
+  // changed (a debounced lookup, a server push) or whose control it replaced.
+  // Skipped when this step left the document: the fields went with it.
+  const verify = Array.isArray(args['verify']) && !changes.navigated && !changes.tabClosed
+    ? (args['verify'] as { refId: string; set: string | boolean }[])
+    : []
+  const overwritten: string[] = []
+  for (const field of verify) {
+    let now: string | null
+    try {
+      now = await withRef(tabId, field.refId, fieldChange, [field.set])
+    } catch (error) {
+      if (!/Stale ref/.test(String(error))) throw error
+      overwritten.push(`${field.refId} was replaced`)
+      continue
+    }
+    if (now !== null) overwritten.push(`${field.refId} now ${now}`)
+  }
+  if (overwritten.length) report = { ...report, overwritten }
   if (before && changes.opened?.length && !changes.navigated) {
     const controls = await openedControls(tabId, before)
     if (controls.controls) {
@@ -1168,5 +1327,5 @@ export async function actElement(tabId: number, raw: unknown): Promise<ToolResul
       else delete report.added
     }
   }
-  return textResult(JSON.stringify(ref ? { refId: ref, ...(files && { files }), changes: report } : { changes: report }))
+  return textResult(JSON.stringify(ref ? { refId: ref, ...(files && { files }), ...(set !== undefined && { set }), changes: report } : { changes: report }))
 }

@@ -3,6 +3,7 @@ package facade
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 
@@ -252,8 +253,19 @@ func (f *Facade) actSteps(ctx context.Context, s session, steps []step) (map[str
 		armedDialogs = armedDialogs || st.kind == stepDialog
 	}
 	pageClosed := false
+	// Values the current run's brief steps set, for its last field step to check.
+	var briefSet []any
 	for i, st := range steps {
+		st.brief = st.fieldStep() && i+1 < len(steps) && steps[i+1].fieldStep()
+		if st.fieldStep() && !st.brief {
+			st.verify, briefSet = briefSet, nil
+		}
 		value, err := f.runStep(ctx, s, st, actObserveMaxChars, true)
+		if set, ok := value["set"]; ok && err == nil && st.brief {
+			// A later step on the same field replaces what an earlier one set.
+			briefSet = slices.DeleteFunc(briefSet, func(f any) bool { return f.(map[string]any)["refId"] == value["refId"] })
+			briefSet = append(briefSet, map[string]any{"refId": value["refId"], "set": set})
+		}
 		if err != nil {
 			entry := st.label()
 			entry["error"] = err.Error()

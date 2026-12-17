@@ -374,6 +374,56 @@ const fixture = (req, res) => {
     <script>submit.onclick=()=>fetch('/slow-post?'+Math.random(),{method:'POST'}).then(()=>location.assign('/blank?saved'))</script>`)
     return
   }
+  if (url.pathname === '/large-table') {
+    // 6000 rows, about 100k AX nodes: a full tree read through
+    // chrome.debugger takes seconds here. Archive buttons differ only by
+    // label; the last row's dialog opens with its own controls.
+    const rows = Array.from({ length: 6000 }, (_, i) => {
+      const id = 'INV-' + String(i).padStart(5, '0')
+      return `<tr><td>${id}</td><td>Customer ${i % 97}</td><td>${i % 3 ? 'Paid' : 'Open'}</td><td><button aria-label="Archive ${id}" data-id="${id}">Archive</button></td></tr>`
+    }).join('')
+    send(`<!doctype html><title>Invoices</title><h1>Invoices</h1><p id="log">Nothing archived</p>
+    <button>Export</button><button>EXPORT</button>
+    <div role="dialog" aria-label="Confirm archive" hidden><p>Archive it?</p><button>Archive now</button><button>Keep</button></div>
+    <table>${rows}</table>
+    <script>
+    document.querySelector('table').onclick = (e) => { const b = e.target.closest('button[data-id]'); if (!b) return
+      document.querySelector('[role=dialog]').hidden = false; document.querySelector('[role=dialog]').dataset.id = b.dataset.id }
+    document.querySelector('[role=dialog]').onclick = (e) => { if (e.target.tagName !== 'BUTTON') return
+      if (e.target.textContent === 'Archive now') log.textContent = 'ARCHIVED ' + e.currentTarget.dataset.id
+      e.currentTarget.hidden = true }
+    </script>`)
+    return
+  }
+  if (url.pathname === '/cascade-form') {
+    // Plain fields beside a Country whose change empties State and refills it
+    // after a request: the step after Country must wait for it.
+    send(`<!doctype html><title>Register</title><h1>Register</h1>
+    <label>First name <input id="first"></label><label>Last name <input id="last"></label>
+    <label>Country <select id="country"><option value="">Choose</option><option value="US">United States</option></select></label>
+    <label>State <select id="state" disabled><option value="">Choose a country first</option></select></label>
+    <label>City <input id="city"></label><p id="out"></p>
+    <button id="save">Save</button>
+    <script>
+    country.onchange = async () => { state.disabled = true; state.innerHTML = '<option value="">Loading</option>'
+      await fetch('/slow-post?' + Math.random(), { method: 'POST' })
+      state.innerHTML = '<option value="">Choose</option><option value="OR">Oregon</option>'; state.disabled = false }
+    save.onclick = () => { out.textContent = 'SAVED ' + [first.value, last.value, country.value, state.value, city.value].join('|') }
+    </script>`)
+    return
+  }
+  if (url.pathname === '/overwrite-form') {
+    // ZIP fills City from a page timer, with no request and no node added:
+    // the brief wait cannot see it, the run's last field step must.
+    send(`<!doctype html><title>Address</title><h1>Address</h1>
+    <label>City <input id="city"></label><label>ZIP <input id="zip"></label>
+    <label>Country <select id="country"><option value="">Choose</option><option value="US">United States</option></select></label>
+    <script>
+    zip.oninput = () => setTimeout(() => { city.value = 'Portland' }, 100)
+    country.onchange = () => fetch('/slow-post?' + Math.random(), { method: 'POST' })
+    </script>`)
+    return
+  }
   if (url.pathname === '/blank') {
     send('<!doctype html><title>Benchmark ready</title><p>Ready</p>')
     return
@@ -1943,6 +1993,69 @@ try {
     } finally {
       await tool('browser.close', { targetId }).catch(() => {})
       await session.close()
+    }
+  })
+  // Exclusive: its fallback cases read the full tree, which stalls the
+  // service worker for every tab for seconds.
+  check('LARGE: name targets on a 100k-node page resolve without a full tree read', { exclusive: true }, async () => {
+    const { targetId } = (await tool('browser.open', { url: `${rootUrl}/large-table`, observe: false })).structuredContent
+    const act = async (steps, errorExpected) => text(await tool('browser.act', { targetId, steps }, errorExpected))
+    try {
+      // With two full tree reads this click took about 12 s; the first act
+      // also pays for Chrome building the page's AX tree.
+      const started = Date.now()
+      const clicked = await act([{ type: 'click', role: 'button', name: 'Archive INV-04417' }])
+      const ms = Date.now() - started
+      assert.match(clicked, /clicked \w+ \(button "Archive INV-04417"\) → opened dialog "Confirm archive"; controls \w+ button "Archive now", \w+ button "Keep"/, clicked)
+      assert.ok(ms < 6000, `name click took ${ms} ms`)
+      assert.match(await act([{ type: 'click', name: 'Keep' }]), /closed dialog "Confirm archive"/)
+      // Warm, with no layer on screen before the click.
+      const warm = Date.now()
+      assert.match(await act([{ type: 'click', role: 'button', name: 'Archive INV-04417' }]), /opened dialog "Confirm archive"/)
+      assert.ok(Date.now() - warm < 5000, `warm name click took ${Date.now() - warm} ms`)
+      assert.match(await act([{ type: 'click', name: 'Archive now' }]), /closed dialog "Confirm archive".*ARCHIVED INV-04417/)
+      // Case and spacing differ from the accessible name: the full read still resolves it.
+      assert.match(await act([{ type: 'click', role: 'button', name: 'archive  inv-00012' }]), /clicked \w+ .*→ opened dialog "Confirm archive"/)
+      await act([{ type: 'click', name: 'Keep' }])
+      // A name exact in case and spacing wins over one equal only up to case;
+      // two equal only up to case stay ambiguous.
+      assert.match(await act([{ type: 'click', role: 'button', name: 'EXPORT' }]), /clicked \w+/)
+      await act([{ type: 'click', role: 'button', name: 'export' }], /2 visible button elements named "export"/)
+    } finally {
+      await tool('browser.close', { targetId })
+    }
+  })
+  check('BRIEF: a run of field steps skips quiet waits that saw nothing, and waits for the ones that did', async () => {
+    const { targetId } = (await tool('browser.open', { url: `${rootUrl}/cascade-form`, observe: false })).structuredContent
+    try {
+      const r = await tool('browser.act', { targetId, steps: [
+        { type: 'fill', role: 'textbox', name: 'First name', value: 'Ada' },
+        { type: 'fill', role: 'textbox', name: 'Last name', value: 'Lovelace' },
+        { type: 'select', role: 'combobox', name: 'Country', value: 'United States' },
+        { type: 'select', role: 'combobox', name: 'State', value: 'Oregon' },
+        { type: 'fill', role: 'textbox', name: 'City', value: 'Salem' },
+        { type: 'click', role: 'button', name: 'Save' },
+      ] })
+      assert.match(text(r), /SAVED Ada\|Lovelace\|US\|OR\|Salem/, text(r))
+      const settled = r.structuredContent.results.map((step) => step.changes?.settledMs)
+      // First name and Last name saw nothing; Country's request is waited for.
+      assert.ok(settled[0] < 300 && settled[1] < 300, `plain fields settled in ${settled}`)
+      assert.ok(settled[2] >= 1200, `Country settled in ${settled[2]} ms, before its request answered`)
+      // City is the last field step of its run: a full wait.
+      assert.ok(settled[4] >= 400, `City settled in ${settled[4]} ms`)
+    } finally {
+      await tool('browser.close', { targetId })
+    }
+    const overwrite = (await tool('browser.open', { url: `${rootUrl}/overwrite-form`, observe: false })).structuredContent.targetId
+    try {
+      const r = text(await tool('browser.act', { targetId: overwrite, steps: [
+        { type: 'fill', role: 'textbox', name: 'City', value: 'Salem' },
+        { type: 'fill', role: 'textbox', name: 'ZIP', value: '97001' },
+        { type: 'select', role: 'combobox', name: 'Country', value: 'United States' },
+      ] }))
+      assert.match(r, /selected \w+ \(combobox "Country"\) → page changed earlier fields: \w+ now "Portland"/, r)
+    } finally {
+      await tool('browser.close', { targetId: overwrite })
     }
   })
   check('SUBMIT: a click whose request answers late, then navigates, reports the navigation', async () => {

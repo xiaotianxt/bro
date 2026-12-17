@@ -16,6 +16,16 @@ import { inLivePage, sinceResumed } from './render-state.js'
 
 export const QUIET_MS = 400
 export const CAP_MS = 3000
+// A brief watch (a field step with another field step after it) settles this
+// long after the action when the action changed nothing the watch can see: no
+// node added or text changed, no request, no navigation. The time lets
+// Chrome's report of a request the page sent synchronously arrive. Anything
+// seen falls back to the full quiet wait. The run's last field step waits in
+// full and then checks the values the brief steps set (the act tool), so a
+// later effect that rewrites a field is reported. Given up: a later effect
+// that changes only attributes or other controls before the next field step
+// runs (a debounced handler, a server push over a WebSocket).
+export const BRIEF_MS = 50
 
 export interface ChangeReport {
   settledMs: number
@@ -34,6 +44,9 @@ export interface ChangeReport {
   // Requests the action started that had not answered at the cap.
   waitingOn?: string[]
   added?: string[]
+  // Filled in by the act tool: earlier field steps of a brief run whose value
+  // the page changed or whose control it replaced.
+  overwritten?: string[]
   // Filled in by the act tool from the AX tree: refs inside opened layers.
   controls?: string[]
   moreControls?: string
@@ -218,13 +231,17 @@ interface RequestWillBeSent {
 async function trackRequests(tabId: number) {
   const pending = new Map<string, string>()
   let lastAnswered = -Infinity
+  let seen = 0
   const answered = ({ requestId }: { requestId: string }) => {
     if (pending.delete(requestId)) lastAnswered = Date.now()
   }
   const stops = [
     cdpSession.onEvent(tabId, 'Network.requestWillBeSent', (params) => {
       const p = params as RequestWillBeSent
-      if (p.type !== undefined && WAITED_TYPES.has(p.type)) pending.set(p.requestId, `${p.request.method} ${p.request.url}`)
+      if (p.type !== undefined && WAITED_TYPES.has(p.type)) {
+        pending.set(p.requestId, `${p.request.method} ${p.request.url}`)
+        seen++
+      }
     }),
     // A response counts as the answer: a page that never reads a body (a
     // fire-and-forget fetch) gets no loadingFinished until the body is read,
@@ -236,13 +253,18 @@ async function trackRequests(tabId: number) {
   await cdpSession.send(tabId, 'Network.enable', {})
   return {
     pending: () => pending.size,
+    seen: () => seen,
     sinceAnswered: () => Date.now() - lastAnswered,
     waitingOn: () => [...pending.values()].slice(0, MAX_WAITING_LISTED).map((r) => (r.length > 160 ? r.slice(0, 160) + '…' : r)),
     stop: () => stops.forEach((stop) => stop()),
   }
 }
 
-export async function watchChanges(tabId: number, action: () => Promise<unknown>): Promise<{ changes: ChangeReport }> {
+export async function watchChanges(
+  tabId: number,
+  action: () => Promise<unknown>,
+  brief = false,
+): Promise<{ changes: ChangeReport }> {
   const started = Date.now()
   takeDialogs(tabId)
   await inLivePage({
@@ -265,7 +287,7 @@ export async function watchChanges(tabId: number, action: () => Promise<unknown>
       if (await chrome.tabs.get(tabId).then(() => true, () => false)) throw error
       return { changes: withDialogs(tabId, { settledMs: Date.now() - started, quiet: true, tabClosed: true }) }
     }
-    const settled = await settle(tabId, started, requests)
+    const settled = await settle(tabId, started, requests, brief)
     if (opened.length) {
       const popups = await Promise.all(opened.map((id) => chrome.tabs.get(id).then(
         (tab) => ({ tabId: id, url: tab.pendingUrl || tab.url || '' }), () => undefined)))
@@ -283,6 +305,7 @@ async function settle(
   tabId: number,
   started: number,
   requests: Awaited<ReturnType<typeof trackRequests>>,
+  brief: boolean,
 ): Promise<{ changes: ChangeReport }> {
   const inPage = <A extends unknown[], R>(func: (...args: A) => R, args: A) =>
     inLivePage({ target: { tabId, frameIds: [0] }, world: 'ISOLATED', func, args })
@@ -302,9 +325,15 @@ async function settle(
       const quiet = Math.min(ages.quiet, ages.total - acted, requests.sinceAnswered(), sinceResumed(tabId))
       const idle = quiet >= QUIET_MS && !ages.navigating && requests.pending() === 0
       if (idle || ages.total - acted >= CAP_MS) break
-      await new Promise((resolve) => setTimeout(resolve, Math.min(50, Math.max(10, QUIET_MS - quiet))))
+      // ages.quiet === ages.total: no mutation since the watch began.
+      const untouched = ages.quiet === ages.total && !ages.navigating && requests.seen() === 0
+      if (brief && !untouched) brief = false
+      if (brief && ages.total - acted >= BRIEF_MS) break
+      const wait = brief ? BRIEF_MS - (ages.total - acted) : QUIET_MS - quiet
+      await new Promise((resolve) => setTimeout(resolve, Math.min(50, Math.max(10, wait))))
     }
-    const changes = await inPage(collectWatch, [QUIET_MS])
+    // A brief settle saw no mutation at all, so it reports quiet.
+    const changes = await inPage(collectWatch, [brief ? 0 : QUIET_MS])
     if (changes) {
       const waitingOn = requests.waitingOn()
       if (waitingOn.length) {

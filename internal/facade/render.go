@@ -150,6 +150,9 @@ func changesLine(kind string, changes any) string {
 	if more, ok := report["moreControls"].(string); ok {
 		parts = append(parts, more)
 	}
+	if overwritten := list("overwritten"); len(overwritten) > 0 {
+		parts = append(parts, "page changed earlier fields: "+strings.Join(overwritten, ", "))
+	}
 	// Requests the action started that had not answered when the report
 	// ended: the page's answer may still come.
 	if waiting := list("waitingOn"); len(waiting) > 0 {
