@@ -1,19 +1,19 @@
 # Interaction Internals
 
-Developer contracts behind `browser.open/attach/observe/act/close` and
-`browser.batch.*`. The model-facing usage is in
+Developer contracts behind `browser_open/attach/observe/act/close` and
+`browser_batch_*`. The model-facing usage is in
 [Browser facade](browser-facade.md); keep invariants here so the injected
 prompt stays small.
 
 ## Targets and authority
 
-`browser.open` returns `targetId`, pinned to the authenticated browser
+`browser_open` returns `targetId`, pinned to the authenticated browser
 connection and tab even if the default browser later changes. Reconnection
 invalidates that authority: an old target cannot act on or close a replacement
 connection's reused tab ID. `ownerSessionId`/`label` are ownership identity
 (Pi supplies them), never the target handle.
 
-`browser.attach` registers an existing tab as a target with `owned: false`.
+`browser_attach` registers an existing tab as a target with `owned: false`.
 The same connection pinning applies. A `location.href` probe must succeed
 first, so a missing or unscriptable tab is never registered. Ownership, not
 the caller's `cleanup` argument, decides whether a finish closes the tab: an
@@ -31,7 +31,7 @@ establish its readiness too; `interactive` alone is insufficient while deferred
 scripts run. Navigation out of a browser-internal source uses webNavigation
 document identity without weakening debugger-access checks.
 
-`browser.open` defers readiness (`tabs_create` `deferReadiness`): the tab is
+`browser_open` defers readiness (`tabs_create` `deferReadiness`): the tab is
 registered and owned before navigation is dispatched, so close, Pi shutdown
 cleanup and late-allocation reclaim apply unchanged. By default open then
 settles the target and returns its first observation; a failed first read is
@@ -59,7 +59,7 @@ An `upload` step's paths are canonicalized while the request is parsed, by
 the same check as `file_upload`, so a bad path fails the whole call before
 any effect. The extension runs it through `file_upload` inside the same
 change watch as a click, and reports the file names with the changes. css
-targets are rejected, and so is batch.flow (role + name cannot target its
+targets are rejected, and so is batch_flow (role + name cannot target its
 fresh tabs).
 
 Results are split by audience:
@@ -69,17 +69,17 @@ Results are split by audience:
   (`clicked kqx12`, `navigated: URL`, `evaluated: VALUE`, `observed:` + text).
 - `structuredContent`: `{targetId, status, stoppedAt?, results[]}` where each
   result is `{type, refId?, checked?, url?, result?, content?, error?}`.
-  Adapters track targets from `browser.open`/`browser.close` structured content,
+  Adapters track targets from `browser_open`/`browser_close` structured content,
   and drop a target whose call reports `closed: true` (`close: true` on its
   last observe/act/click/fill/press).
 
 Connection identity (`browserId`), cleanup flags and per-step acknowledgements
 are deliberately absent: `status: ok` means the steps executed, not that the
-site's postcondition holds. `browser.observe` returns the observation text as
+site's postcondition holds. `browser_observe` returns the observation text as
 content and `{targetId, content}` as structured content.
 
 Observe budgets: standalone 8000 characters, 3000 inside act, 8000 in
-batch.flow. Facade ceilings (observe, act, batch.flow): `maxChars` above 20000
+batch_flow. Facade ceilings (observe, act, batch_flow): `maxChars` above 20000
 is rejected, matching the schema, and a11y budgets above 12000 are reduced to
 12000. Text is the cheap way to read content; a11y exists to find refs, and
 models otherwise request 16000–20000 a11y characters by habit.
@@ -105,7 +105,7 @@ the observation. A scoped read whose scope left with the old document fails as
 `Scoped ref …`, so act's page fallback still applies.
 
 Every failure to resolve an observation scope starts `Scoped ref <ref>`. In
-`browser.act` only, such a failure re-reads the page with the same budget and
+`browser_act` only, such a failure re-reads the page with the same budget and
 filter (scope and cursor dropped) and prefixes `scope <ref> was replaced;
 observed page`: observation is read-only, so failing would discard the record
 of the steps already executed. Standalone observe still fails.
@@ -121,7 +121,7 @@ the condition holds. Not meeting it is a step result (`met: false`, rendered
 steps still show the page. A check that fails transiently (a navigation in
 flight) counts as not yet met, and the last such error is reported on timeout.
 A ref that left the document satisfies `hidden` and fails the other states,
-which can never hold for it. `ms` is rejected in act; batch.flow keeps `wait` `ms` with its 0–30000 ms
+which can never hold for it. `ms` is rejected in act; batch_flow keeps `wait` `ms` with its 0–30000 ms
 clamp and rejects conditions.
 
 Every CDP command shares one 5000 ms reply bound, and a timeout detaches the
@@ -175,7 +175,7 @@ Reads do not refresh age. Identity, frame and failure contracts are in
 
 ## Cleanup ownership
 
-`browser.close` closes only the owned tab and releases its target; failed
+`browser_close` closes only the owned tab and releases its target; failed
 cleanup retains the handle for retry. Pi closes unfinished targets at session
 shutdown and restores them across reload; already-closed tabs count as cleaned.
 

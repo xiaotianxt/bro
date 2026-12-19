@@ -49,20 +49,20 @@ var routes = map[string]Route{
 	"onepassword_find_logins": FindLogins,
 	"login_form_inspect":      InspectLogin,
 	"onepassword_fill_login":  FillLogin,
-	"browser.batch.flow":      BatchFlow,
-	"browser.extract":         Extract,
-	"browser.batch.extract":   BatchExtract,
-	"browser.console.capture": ConsoleCapture,
-	"browser.network.capture": NetworkCapture,
-	"browser.open":            Open,
-	"browser.attach":          Attach,
-	"browser.observe":         Observe,
-	"browser.act":             Act,
-	"browser.click":           Click,
-	"browser.fill":            Fill,
-	"browser.press":           Press,
-	"browser.close":           Close,
-	"browser.watch":           Watch,
+	"browser_batch_flow":      BatchFlow,
+	"browser_extract":         Extract,
+	"browser_batch_extract":   BatchExtract,
+	"browser_console_capture": ConsoleCapture,
+	"browser_network_capture": NetworkCapture,
+	"browser_open":            Open,
+	"browser_attach":          Attach,
+	"browser_observe":         Observe,
+	"browser_act":             Act,
+	"browser_click":           Click,
+	"browser_fill":            Fill,
+	"browser_press":           Press,
+	"browser_close":           Close,
+	"browser_watch":           Watch,
 	// Tab tools: tabId travels in the envelope.
 	"computer": ForwardTab, "debugger_diagnose": ForwardTab,
 }
@@ -113,5 +113,33 @@ var known = func() map[string]bool {
 	return set
 }()
 
-// Known reports whether name is a published tool.
-func Known(name string) bool { return known[name] }
+// Published names avoid dots because several MCP clients (Antigravity, and any
+// client following OpenAI-style function names) accept only ^[a-zA-Z0-9_-]{1,64}$
+// and silently drop other tools. legacyNames maps the dotted names releases up
+// to 2.4.1 published to their current names, so older callers keep working.
+var legacyNames = map[string]string{
+	"browser.batch.flow":      "browser_batch_flow",
+	"browser.extract":         "browser_extract",
+	"browser.batch.extract":   "browser_batch_extract",
+	"browser.console.capture": "browser_console_capture",
+	"browser.network.capture": "browser_network_capture",
+	"browser.open":            "browser_open",
+	"browser.attach":          "browser_attach",
+	"browser.observe":         "browser_observe",
+	"browser.act":             "browser_act",
+	"browser.click":           "browser_click",
+	"browser.fill":            "browser_fill",
+	"browser.press":           "browser_press",
+	"browser.close":           "browser_close",
+	"browser.watch":           "browser_watch",
+}
+
+// Resolve returns the published name a call refers to: a published name, or
+// a dotted name from releases up to 2.4.1.
+func Resolve(name string) (string, bool) {
+	if known[name] {
+		return name, true
+	}
+	current, ok := legacyNames[name]
+	return current, ok
+}

@@ -136,7 +136,7 @@ func (f *Facade) BatchFlow(ctx context.Context, args map[string]any) (map[string
 		Active      *bool              `json:"active"`
 		BrowserID   string             `json:"browserId"`
 	}
-	const tool = "browser.batch.flow"
+	const tool = "browser_batch_flow"
 	if err := parseArgs(args, &a); err != nil {
 		return nil, err
 	}
@@ -153,15 +153,15 @@ func (f *Facade) BatchFlow(ctx context.Context, args map[string]any) (map[string
 	}
 	for _, st := range steps {
 		if st.kind == stepRef || st.kind == stepNamed || st.kind == stepScroll || (st.kind == stepObserve && st.observe.RefID != nil) {
-			return nil, invalid("browser.batch.flow creates new tabs, so it cannot reuse snapshot refs or role/name targets; use CSS templates or browser.act on the originating tab")
+			return nil, invalid("browser_batch_flow creates new tabs, so it cannot reuse snapshot refs or role/name targets; use CSS templates or browser_act on the originating tab")
 		}
 	}
 	if len(steps) == 0 {
-		return nil, invalid("browser.batch.flow requires at least one step")
+		return nil, invalid("browser_batch_flow requires at least one step")
 	}
 	for i, st := range steps {
 		if st.kind == stepWaitFor {
-			return nil, invalid("%s wait takes ms; condition waits (text/textGone/refId) are browser.act steps", tool)
+			return nil, invalid("%s wait takes ms; condition waits (text/textGone/refId) are browser_act steps", tool)
 		}
 		if steps[i], err = st.withinCeiling(); err != nil {
 			return nil, err
@@ -312,10 +312,10 @@ func (f *Facade) Extract(ctx context.Context, args map[string]any) (map[string]a
 		return nil, err
 	}
 	if a.URL != nil && a.TabID != nil {
-		return nil, invalid("browser.extract takes url or tabId, not both")
+		return nil, invalid("browser_extract takes url or tabId, not both")
 	}
 	if a.URL != nil && *a.URL == "" {
-		return nil, invalid("browser.extract requires a non-empty url")
+		return nil, invalid("browser_extract requires a non-empty url")
 	}
 	options, err := a.bind(f.bridge, defaultExtractMaxChars)
 	if err != nil {
@@ -375,7 +375,7 @@ func (f *Facade) BatchExtract(ctx context.Context, args map[string]any) (map[str
 	if err := parseArgs(args, &a); err != nil {
 		return nil, err
 	}
-	inputs, err := parseBatchInputs(a.URLs, a.Inputs, "browser.batch.extract")
+	inputs, err := parseBatchInputs(a.URLs, a.Inputs, "browser_batch_extract")
 	if err != nil {
 		return nil, err
 	}

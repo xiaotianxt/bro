@@ -20,7 +20,7 @@ func TestExtractReadsOnePageInABackgroundTabAndClosesIt(t *testing.T) {
 	ext := s.connectExt(t, "a")
 	c := s.client(t)
 
-	p := c.Start("browser.extract", j(`{"url":"https://a.test","includeLinks":true,"maxChars":30,"maxLinks":1}`))
+	p := c.Start("browser_extract", j(`{"url":"https://a.test","includeLinks":true,"maxChars":30,"maxLinks":1}`))
 	create := ext.NextTool("tabs_create")
 	equalJSON(t, create.Args, `{"active":false,"url":"https://a.test"}`)
 	ext.Reply(create, "Created tab: 42")
@@ -56,10 +56,10 @@ func TestExtractLimitsHaveDefaultsAndCeilings(t *testing.T) {
 		short            bool // readablePage is below the requested minChars
 	}{
 		// Links are opt-in.
-		{"browser.extract", `{"url":"https://a.test"}`, `{"guardMs":8000,"maxChars":20000,"maxLinks":0,"quietMs":250}`, false},
-		{"browser.extract", `{"url":"https://a.test","includeLinks":true,"minChars":999999,"maxChars":999999,"maxLinks":999999}`,
+		{"browser_extract", `{"url":"https://a.test"}`, `{"guardMs":8000,"maxChars":20000,"maxLinks":0,"quietMs":250}`, false},
+		{"browser_extract", `{"url":"https://a.test","includeLinks":true,"minChars":999999,"maxChars":999999,"maxLinks":999999}`,
 			`{"guardMs":8000,"maxChars":60000,"maxLinks":200,"minChars":10000,"quietMs":250}`, true},
-		{"browser.batch.extract", `{"urls":["https://a.test"]}`, `{"guardMs":8000,"maxChars":8000,"maxLinks":0,"quietMs":250}`, false},
+		{"browser_batch_extract", `{"urls":["https://a.test"]}`, `{"guardMs":8000,"maxChars":8000,"maxLinks":0,"quietMs":250}`, false},
 	} {
 		p := c.Start(tc.tool, j("%s", tc.args))
 		ext.Reply(ext.NextTool("tabs_create"), "Created tab: 42")
@@ -71,7 +71,7 @@ func TestExtractLimitsHaveDefaultsAndCeilings(t *testing.T) {
 		}
 		ext.Reply(ext.NextTool("tabs_close"), "closed")
 		r := p.Wait()
-		if tc.tool == "browser.batch.extract" {
+		if tc.tool == "browser_batch_extract" {
 			equalJSON(t, r.Get("results", 0, "status"), `"ok"`)
 			equalJSON(t, r.Get("results", 0, "links"), `[]`)
 		} else if tc.short {
@@ -94,7 +94,7 @@ func TestExtractMinCharsIsARequirementNotAHint(t *testing.T) {
 		{`{"tabId":9}`, `{"guardMs":8000,"maxChars":20000,"maxLinks":0,"quietMs":250}`, `"ok"`},
 		{`{"tabId":9,"minChars":500}`, `{"guardMs":8000,"maxChars":20000,"maxLinks":0,"minChars":500,"quietMs":250}`, `"partial"`},
 	} {
-		p := c.Start("browser.extract", j("%s", tc.args))
+		p := c.Start("browser_extract", j("%s", tc.args))
 		read := ext.NextTool("extract_page")
 		equalJSON(t, read.Args, tc.read)
 		ext.ReplyResult(read, snapshot(short))
@@ -112,7 +112,7 @@ func TestExtractFailureIsAToolErrorWithoutCleanup(t *testing.T) {
 	s := startServer(t)
 	ext := s.connectExt(t, "a")
 	c := s.client(t)
-	p := c.Start("browser.extract", j(`{"url":"https://a.test"}`))
+	p := c.Start("browser_extract", j(`{"url":"https://a.test"}`))
 	ext.ReplyError(ext.NextTool("tabs_create"), "no window")
 	r := p.Wait()
 	isErrorWith(t, r, "no window")
@@ -128,7 +128,7 @@ func TestExtractWithoutURLReadsAnExistingTabAndLeavesItOpen(t *testing.T) {
 	c := s.client(t)
 
 	// No url and no tabId: the extension reads its active tab and reports it.
-	p := c.Start("browser.extract", j(`{}`))
+	p := c.Start("browser_extract", j(`{}`))
 	read := ext.NextTool("extract_page")
 	if tabID(read) != -1 {
 		t.Fatalf("extract_page named tab %d; the extension picks the active tab", tabID(read))
@@ -144,7 +144,7 @@ func TestExtractWithoutURLReadsAnExistingTabAndLeavesItOpen(t *testing.T) {
 	ext.Quiet() // bro did not open the tab, so it does not close it.
 
 	// A given tab is read in place.
-	p = c.Start("browser.extract", j(`{"tabId":9,"id":"mine"}`))
+	p = c.Start("browser_extract", j(`{"tabId":9,"id":"mine"}`))
 	read = ext.NextTool("extract_page")
 	if tabID(read) != 9 {
 		t.Fatalf("extract_page tab %d", tabID(read))
@@ -155,5 +155,5 @@ func TestExtractWithoutURLReadsAnExistingTabAndLeavesItOpen(t *testing.T) {
 	equalJSON(t, r.Get("tabId"), `9`)
 	ext.Quiet()
 
-	isErrorWith(t, c.Call("browser.extract", j(`{"url":"https://a.test","tabId":9}`)), "url or tabId, not both")
+	isErrorWith(t, c.Call("browser_extract", j(`{"url":"https://a.test","tabId":9}`)), "url or tabId, not both")
 }

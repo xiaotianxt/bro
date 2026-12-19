@@ -69,7 +69,7 @@ fall back to DOM scrolling. The existing CDP timeout bounds the rendering wait.
 The result now says **Dispatched wheel**, not **Scrolled**. Rendering is
 synchronized, but a boundary, canceled wheel, snap point or ongoing animation
 can still affect movement. Read the application's resulting state; use a ref
-`scroll` step in `browser.act` for measured ref-based movement and boundary results. A failed
+`scroll` step in `browser_act` for measured ref-based movement and boundary results. A failed
 rendering barrier explicitly reports that the wheel was already dispatched.
 This does not wait for arbitrary network loads or promise that every child-frame
 animation has completed.
@@ -82,7 +82,7 @@ to hidden. A separate isolated check of the originally failing MDN
 
 ## Efficient bro usage
 
-No new MCP tools are added. `browser.act` accepts a ref-only `scroll` step:
+No new MCP tools are added. `browser_act` accepts a ref-only `scroll` step:
 
 ```json
 {"targetId":"TARGET","steps":[
@@ -95,7 +95,7 @@ No new MCP tools are added. `browser.act` accepts a ref-only `scroll` step:
 ]}
 ```
 
-The native scroll barrier makes each following read useful. A text observation does not create a new AX snapshot, so the same ref can be reused while its node/document remains valid. Default direction is down, default amount 400 CSS pixels; amount must be 1–10000. Invalid direction, target or amount is rejected before executing earlier steps in that request. Fresh-tab `browser.batch.flow` cannot accept these existing-tab refs.
+The native scroll barrier makes each following read useful. A text observation does not create a new AX snapshot, so the same ref can be reused while its node/document remains valid. Default direction is down, default amount 400 CSS pixels; amount must be 1–10000. Invalid direction, target or amount is rejected before executing earlier steps in that request. Fresh-tab `browser_batch_flow` cannot accept these existing-tab refs.
 
 ## Efficient agent-browser usage
 

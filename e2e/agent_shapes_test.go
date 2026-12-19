@@ -14,7 +14,7 @@ func TestNameWithoutRoleForwardsTheNameAlone(t *testing.T) {
 	c := s.client(t)
 	target := openBlank(t, c, ext)
 
-	p := c.Start("browser.click", j(`{"targetId":%q,"name":"Fix record"}`, target))
+	p := c.Start("browser_click", j(`{"targetId":%q,"name":"Fix record"}`, target))
 	click := ext.NextTool("act_element")
 	equalJSON(t, click.Args, `{"name":"Fix record","action":"click"}`)
 	ext.Reply(click, `{"refId":"kqx3","changes":{"settledMs":300,"quiet":true}}`)
@@ -29,7 +29,7 @@ func TestPopupBecomesATargetAndClosingItsTabDropsIt(t *testing.T) {
 	c := s.client(t)
 	opener := openBlank(t, c, ext)
 
-	p := c.Start("browser.click", j(`{"targetId":%q,"refId":"kqx5"}`, opener))
+	p := c.Start("browser_click", j(`{"targetId":%q,"refId":"kqx5"}`, opener))
 	ext.Reply(ext.NextTool("act_element"), `{"refId":"kqx5","changes":{"settledMs":300,"quiet":true,"popups":[{"tabId":77,"url":"https://popup.test/edit"}]}}`)
 	r := p.Wait()
 	popup := r.Str("results", 0, "changes", "popups", 0, "targetId")
@@ -39,7 +39,7 @@ func TestPopupBecomesATargetAndClosingItsTabDropsIt(t *testing.T) {
 
 	// The popup's first act settles it like an opened tab; then its Save closes
 	// the tab, and the step after it cannot run.
-	p = c.Start("browser.act", j(`{"targetId":%q,"steps":[{"type":"click","name":"Save"},{"type":"click","name":"Done"}]}`, popup))
+	p = c.Start("browser_act", j(`{"targetId":%q,"steps":[{"type":"click","name":"Save"},{"type":"click","name":"Done"}]}`, popup))
 	ready := ext.NextTool("extract_page")
 	equalJSON(t, tabID(ready), `77`)
 	ext.ReplyResult(ready, snapshot(readablePage))
@@ -56,8 +56,8 @@ func TestPopupBecomesATargetAndClosingItsTabDropsIt(t *testing.T) {
 	ext.Quiet()
 
 	// Nothing is left to close, and the session default is still the opener.
-	isErrorWith(t, c.Call("browser.close", j(`{"targetId":%q}`, popup)), "unknown flow session: "+popup)
-	p = c.Start("browser.observe", j(`{}`))
+	isErrorWith(t, c.Call("browser_close", j(`{"targetId":%q}`, popup)), "unknown flow session: "+popup)
+	p = c.Start("browser_observe", j(`{}`))
 	read := ext.NextTool("read_page")
 	equalJSON(t, tabID(read), `42`)
 	ext.Reply(read, "Frames: 1")
@@ -71,20 +71,20 @@ func TestCloseDefaultsToTheLastTargetAndClearsIt(t *testing.T) {
 	openBlank(t, c, ext)
 
 	// No steps with close:true is a close.
-	isErrorWith(t, c.Call("browser.act", j(`{"steps":[]}`)), "act requires 1–32 ordered steps, or none with close:true")
-	p := c.Start("browser.act", j(`{"steps":[],"close":true}`))
+	isErrorWith(t, c.Call("browser_act", j(`{"steps":[]}`)), "act requires 1–32 ordered steps, or none with close:true")
+	p := c.Start("browser_act", j(`{"steps":[],"close":true}`))
 	ext.Reply(ext.NextTool("tabs_close"), "closed")
 	equalJSON(t, p.Wait().Get("closed"), `true`)
 
 	second := openBlank(t, c, ext)
-	p = c.Start("browser.close", j(`{}`))
+	p = c.Start("browser_close", j(`{}`))
 	call := ext.NextTool("tabs_close")
 	equalJSON(t, call.Args["tabId"], `42`)
 	ext.Reply(call, "closed")
 	r := p.Wait()
 	equalJSON(t, r.Get("targetId"), `"`+second+`"`)
 	equalJSON(t, r.Get("closed"), `true`)
-	isErrorWith(t, c.Call("browser.close", j(`{}`)), "no open target")
+	isErrorWith(t, c.Call("browser_close", j(`{}`)), "no open target")
 	ext.Quiet()
 }
 
@@ -92,5 +92,5 @@ func TestNumericTargetIdPointsToAttach(t *testing.T) {
 	s := startServer(t)
 	s.connectExt(t, "a")
 	c := s.client(t)
-	isErrorWith(t, c.Call("browser.observe", j(`{"targetId":"123"}`)), "call browser.attach {tabId: 123}")
+	isErrorWith(t, c.Call("browser_observe", j(`{"targetId":"123"}`)), "call browser_attach {tabId: 123}")
 }

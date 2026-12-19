@@ -214,8 +214,12 @@ func newMCPServer(cfg Config, b *bridge.Bridge, f *facade.Facade, tools []*mcp.T
 	// An unknown tool is a tool result the model can read, not a protocol error.
 	server.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
-			if call, ok := req.(*mcp.CallToolRequest); ok && method == "tools/call" && !catalog.Known(call.Params.Name) {
-				return toolError("Unknown tool: " + call.Params.Name), nil
+			if call, ok := req.(*mcp.CallToolRequest); ok && method == "tools/call" {
+				name, known := catalog.Resolve(call.Params.Name)
+				if !known {
+					return toolError("Unknown tool: " + call.Params.Name), nil
+				}
+				call.Params.Name = name
 			}
 			return next(ctx, method, req)
 		}
@@ -266,7 +270,7 @@ func (s *session) call(ctx context.Context, req *mcp.CallToolRequest) (*mcp.Call
 			last := s.last
 			s.mu.Unlock()
 			if last == "" {
-				return toolError("targetId is required: this session has no open target; call browser.open first"), nil
+				return toolError("targetId is required: this session has no open target; call browser_open first"), nil
 			}
 			args["targetId"] = last
 		}

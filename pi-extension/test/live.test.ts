@@ -8,7 +8,7 @@ describeLive("live bro MCP transport", () => {
     const client = new BroMcpClient();
     try {
       const tools = await client.listTools();
-      expect(tools.some((tool) => tool.name === "browser.extract")).toBe(true);
+      expect(tools.some((tool) => tool.name === "browser_extract")).toBe(true);
       expect(tools.some((tool) => tool.name === "tabs_finalize")).toBe(true);
 
       const result = await client.callTool("browsers_context", {});

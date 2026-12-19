@@ -760,26 +760,26 @@ const toolOn = (session) => async (name, args = {}, errorExpected = false) => {
 const tool = (...call) => toolOn(client)(...call)
 // Targets on the published surface: an opened tab, or an attached one for a
 // tab the fixture navigates itself. Element actions on refs from observe go
-// through browser.act on the tab's target.
+// through browser_act on the tab's target.
 const targets = new Map()
 async function openTarget(url, active) {
-  const opened = (await tool('browser.open', { url, active, observe: false })).structuredContent
+  const opened = (await tool('browser_open', { url, active, observe: false })).structuredContent
   targets.set(opened.tabId, opened.targetId)
   return opened
 }
 async function closeTarget(opened) {
   targets.delete(opened.tabId)
-  await tool('browser.close', { targetId: opened.targetId })
+  await tool('browser_close', { targetId: opened.targetId })
 }
 async function targetOf(tabId) {
   if (!targets.has(tabId)) {
-    const attached = await tool('browser.attach', { tabId, observe: false })
+    const attached = await tool('browser_attach', { tabId, observe: false })
     targets.set(tabId, attached.structuredContent.targetId)
   }
   return targets.get(tabId)
 }
 async function act(tabId, steps, errorExpected = false) {
-  return tool('browser.act', { targetId: await targetOf(tabId), steps }, errorExpected)
+  return tool('browser_act', { targetId: await targetOf(tabId), steps }, errorExpected)
 }
 // Page state for assertions and readiness, read the way an agent reads it: an
 // act evaluate step (main world, top-level await), its result JSON-decoded.
@@ -799,7 +799,7 @@ const evaluatesTrue = (tabId, code) =>
   )
 // The a11y observation of a tab: refs and its `Frame "id" "url"` lines.
 async function observeTab(tabId, args = {}) {
-  return (await tool('browser.observe', { targetId: await targetOf(tabId), maxChars: 12000, ...args })).structuredContent.content
+  return (await tool('browser_observe', { targetId: await targetOf(tabId), maxChars: 12000, ...args })).structuredContent.content
 }
 // Closes a tab from outside bro, as the user does: the page showing urlPart.
 async function closeTabAt(urlPart) {
@@ -1275,9 +1275,9 @@ try {
     assert.doesNotMatch(snapshot, /unavailable/)
 
     // Default target observation and ref steps work without frame IDs; failures stop the act.
-    const observeTarget = async () => (await tool('browser.observe', { targetId })).structuredContent.content
+    const observeTarget = async () => (await tool('browser_observe', { targetId })).structuredContent.content
     const observed = await observeTarget()
-    await tool('browser.act', {
+    await tool('browser_act', {
       targetId,
       steps: [
         { type: 'fill', refId: refFor(observed, 'textbox', 'Cross Name'), value: 'Flow' },
@@ -1288,7 +1288,7 @@ try {
     let next = await observeTarget()
     assert.match(next, /Cross_OK:Flow:gamma:trusted=true/)
     const failed = (
-      await tool('browser.act', {
+      await tool('browser_act', {
         targetId,
         steps: [
           { type: 'click', refId: 'ref_deliberately_stale' },
@@ -1298,7 +1298,7 @@ try {
     ).structuredContent
     assert.equal(failed.stoppedAt, 0)
     assert.equal(failed.results.length, 1)
-    await tool('browser.act', {
+    await tool('browser_act', {
       targetId,
       steps: [
         { type: 'fill', refId: refFor(next, 'textbox', 'Cross Name'), value: 'WRONG' },
@@ -1510,9 +1510,9 @@ try {
     }
   })
   check('password manager iframe neither blocks CDP nor drops it mid-login', async () => {
-    // browser.open waits for complete load before attaching, so the password
+    // browser_open waits for complete load before attaching, so the password
     // manager's document_end overlay is already drawn when bro first attaches.
-    const opened = (await tool('browser.open', { url: `${rootUrl}/password-manager` })).structuredContent
+    const opened = (await tool('browser_open', { url: `${rootUrl}/password-manager` })).structuredContent
     const { tabId } = opened
     try {
       targets.set(tabId, opened.targetId)
@@ -1533,7 +1533,7 @@ try {
       assert.equal(await js('out.textContent'), 'SIGNED_IN:luna/6')
     } finally {
       targets.delete(tabId)
-      await tool('browser.close', { targetId: opened.targetId })
+      await tool('browser_close', { targetId: opened.targetId })
     }
   })
   // Regression: the render pump attached the debugger to every tab bro opened
@@ -1541,11 +1541,11 @@ try {
   // user signing in to a tab an agent had handed over lost it to an idle bro.
   check('password manager prompt stays in an idle tab bro opened', async () => {
     const url = `${rootUrl}/password-manager?idle`
-    const opened = (await tool('browser.open', { url, observe: false })).structuredContent
+    const opened = (await tool('browser_open', { url, observe: false })).structuredContent
     targets.set(opened.tabId, opened.targetId)
     const devtools = await browserSession()
     try {
-      // browser.open without observe returns before the navigation commits.
+      // browser_open without observe returns before the navigation commits.
       const page = await waitUntil(() => devtools.page(url).catch(() => false), 'page target')
       // DOM.getDocument pierces the closed shadow root the menu lives in.
       const menuShown = async () =>
@@ -1565,12 +1565,12 @@ try {
     } finally {
       devtools.close()
       targets.delete(opened.tabId)
-      await tool('browser.close', { targetId: opened.targetId })
+      await tool('browser_close', { targetId: opened.targetId })
     }
   })
   check('native dialogs are answered, reported, and never hang the tab', async () => {
-    const opened = (await tool('browser.open', { url: `${rootUrl}/dialogs`, observe: false })).structuredContent
-    const act = async (steps) => text(await tool('browser.act', { targetId: opened.targetId, steps }))
+    const opened = (await tool('browser_open', { url: `${rootUrl}/dialogs`, observe: false })).structuredContent
+    const act = async (steps) => text(await tool('browser_act', { targetId: opened.targetId, steps }))
     const output = async () => (await act([{ type: 'evaluate', code: 'out.textContent' }])).match(/evaluated: (.*)/)?.[1]
     try {
       const dismissed = await act([{ type: 'click', role: 'button', name: 'Confirm' }])
@@ -1585,17 +1585,17 @@ try {
       await act([{ type: 'dialog', accept: true, promptText: 'Luna' }, { type: 'click', role: 'button', name: 'Prompt' }])
       assert.equal(await output(), 'PROMPT:Luna')
       // A low-level click reports the dialog in its own result and the tab stays usable.
-      const observed = text(await tool('browser.observe', { targetId: opened.targetId }))
+      const observed = text(await tool('browser_observe', { targetId: opened.targetId }))
       const refId = refFor(observed, 'button', 'Alert')
       const clicked = text(await tool('computer', { tabId: opened.tabId, action: 'left_click', refId }))
       assert.match(clicked, /Native dialogs answered: alert "Saved" accepted/)
       assert.equal(await output(), 'ALERTED')
     } finally {
-      await tool('browser.close', { targetId: opened.targetId })
+      await tool('browser_close', { targetId: opened.targetId })
     }
   })
   check('U: an upload step clicks the visible control; stray choosers are cancelled', async () => {
-    const opened = (await tool('browser.open', { url: `${rootUrl}/uploads`, observe: false })).structuredContent
+    const opened = (await tool('browser_open', { url: `${rootUrl}/uploads`, observe: false })).structuredContent
     const tabId = opened.tabId
     const one = resolve(output, 'upload-one.txt'), two = resolve(output, 'upload-two.txt')
     await writeFile(one, 'ONE')
@@ -1627,7 +1627,7 @@ try {
       assert.match(clicked, /file chooser cancelled/)
     } finally {
       targets.delete(tabId)
-      await tool('browser.close', { targetId: opened.targetId })
+      await tool('browser_close', { targetId: opened.targetId })
     }
   })
   check('A: an attached tab takes one act of upload/fill/click per file across form posts; release keeps it open', async () => {
@@ -1639,7 +1639,7 @@ try {
     const files = ['a', 'b'].map((name) => resolve(output, `attach-${name}.txt`))
     for (const file of files) await writeFile(file, 'FILE')
     try {
-      const attached = await tool('browser.attach', { tabId, observe: { filter: 'interactive' } })
+      const attached = await tool('browser_attach', { tabId, observe: { filter: 'interactive' } })
       const { targetId } = attached.structuredContent
       assert.match(text(attached), /button "Attachment"/)
       const steps = files.flatMap((path, index) => [
@@ -1647,19 +1647,19 @@ try {
         { type: 'fill', role: 'textbox', name: 'Description', value: `file ${index + 1}` },
         { type: 'click', role: 'button', name: 'Upload' },
       ])
-      const report = text(await tool('browser.act', { targetId, steps, close: true }))
+      const report = text(await tool('browser_act', { targetId, steps, close: true }))
       assert.match(report, /uploaded attach-a\.txt to \w+ \(button "Attachment"\)/)
       assert.equal(report.match(/→ navigated to /g)?.length, 2, report)
       assert.match(report, new RegExp(`\nreleased ${targetId}; its tab stays open$`))
-      const readInPlace = async () => (await tool('browser.extract', { tabId })).structuredContent.text
+      const readInPlace = async () => (await tool('browser_extract', { tabId })).structuredContent.text
       assert.match(await readInPlace(), /attach-b\.txt uploaded: file 2 \(files 2\)/)
-      await tool('browser.observe', { targetId }, /unknown flow session/)
+      await tool('browser_observe', { targetId }, /unknown flow session/)
       // Closing an attached target only releases it.
-      const again = (await tool('browser.attach', { tabId, observe: false })).structuredContent
-      assert.deepEqual((await tool('browser.close', { targetId: again.targetId })).structuredContent,
+      const again = (await tool('browser_attach', { tabId, observe: false })).structuredContent
+      assert.deepEqual((await tool('browser_close', { targetId: again.targetId })).structuredContent,
         { targetId: again.targetId, closed: false, status: 'ok', released: true })
       assert.match(await readInPlace(), /files 2/)
-      await tool('browser.act', { targetId: 'unused', steps: [{ type: 'upload', role: 'button', name: 'Attachment', paths: ['relative.txt'] }] }, /must be absolute/)
+      await tool('browser_act', { targetId: 'unused', steps: [{ type: 'upload', role: 'button', name: 'Attachment', paths: ['relative.txt'] }] }, /must be absolute/)
     } finally {
       await devtools.send('Target.closeTarget', { targetId: tabTarget })
       devtools.close()
@@ -1692,27 +1692,27 @@ try {
     }
   })
   check('covered options name the overlay; check sets them without a pointer click', async () => {
-    const opened = (await tool('browser.open', { url: `${rootUrl}/overlay`, observe: false })).structuredContent
+    const opened = (await tool('browser_open', { url: `${rootUrl}/overlay`, observe: false })).structuredContent
     try {
-      const page = text(await tool('browser.observe', { targetId: opened.targetId }))
+      const page = text(await tool('browser_observe', { targetId: opened.targetId }))
       const option = refFor(page, 'radio', '16GB')
       const gift = refFor(page, 'checkbox', 'Gift wrap')
-      const covered = await tool('browser.act', { targetId: opened.targetId, steps: [
+      const covered = await tool('browser_act', { targetId: opened.targetId, steps: [
         { type: 'click', refId: option },
       ] }, true)
       assert.match(text(covered), new RegExp(`^failed at step 1 \\(click ${option}\\): Target ${option} is covered by [a-z]{3}\\d+ <input placeholder="Enter your email"> inside overlay ([a-z]{3}\\d+) <div role="dialog" aria-label="Newsletter">`))
       const overlay = /inside overlay ([a-z]{3}\d+)/.exec(text(covered))[1]
-      assert.match(text(await tool('browser.observe', { targetId: opened.targetId, refId: overlay })), /button "Close newsletter"/)
-      const checked = await tool('browser.act', { targetId: opened.targetId, steps: [
+      assert.match(text(await tool('browser_observe', { targetId: opened.targetId, refId: overlay })), /button "Close newsletter"/)
+      const checked = await tool('browser_act', { targetId: opened.targetId, steps: [
         { type: 'check', refId: option },
         { type: 'check', refId: gift },
         { type: 'evaluate', code: "document.querySelector('#choice').textContent" },
       ] })
       // Each check reports the text it changed once the page settled.
       assert.match(text(checked), new RegExp(`^targetId: ${opened.targetId}\\nchecked ${option} → text "mem=16 gift=false" \\(settled \\d+ms\\)\\nchecked ${gift} → text "mem=16 gift=true" \\(settled \\d+ms\\)\\nevaluated: mem=16 gift=true$`))
-      await tool('browser.act', { targetId: opened.targetId, steps: [{ type: 'check', refId: option, checked: false }] }, /cannot be unchecked directly/)
+      await tool('browser_act', { targetId: opened.targetId, steps: [{ type: 'check', refId: option, checked: false }] }, /cannot be unchecked directly/)
     } finally {
-      await tool('browser.close', { targetId: opened.targetId })
+      await tool('browser_close', { targetId: opened.targetId })
     }
   })
   check('R: a change report waits for the requests its action started, and only those', { long: true }, async () => {
@@ -1761,15 +1761,15 @@ try {
     const failures = []
     const runCell = async ({ shape, entry }, index) => {
       const where = `${shape.name} via ${entry.name}`
-      const opened = (await tool('browser.open', { url: `${rootUrl}/req-form?shape=${shape.name}&c=${index}`, observe: false })).structuredContent
+      const opened = (await tool('browser_open', { url: `${rootUrl}/req-form?shape=${shape.name}&c=${index}`, observe: false })).structuredContent
       try {
         let ref
         if (entry.name === 'click by ref') {
-          const page = text(await tool('browser.observe', { targetId: opened.targetId, filter: 'interactive' }))
+          const page = text(await tool('browser_observe', { targetId: opened.targetId, filter: 'interactive' }))
           ref = page.match(/\[(\w+)\] button "Run"/)?.[1]
           assert.ok(ref, `${where}: no ref for Run in ${page.slice(0, 400)}`)
         }
-        const result = text(await tool('browser.act', { targetId: opened.targetId, steps: entry.steps(ref) }))
+        const result = text(await tool('browser_act', { targetId: opened.targetId, steps: entry.steps(ref) }))
         const line = result.split('\n').at(-1)
         assert.match(line, shape.want, `${where}: ${line}`)
         const settled = Number(line.match(/(\d+)ms\)$/)?.[1])
@@ -1778,7 +1778,7 @@ try {
       } catch (error) {
         failures.push(`${where}: ${error.message.split('\n')[0]}`)
       } finally {
-        await tool('browser.close', { targetId: opened.targetId })
+        await tool('browser_close', { targetId: opened.targetId })
       }
     }
     await runPool(cells, 3, runCell)
@@ -1800,8 +1800,8 @@ try {
     }
     const onTab = (url, op) => inDiscards(`const { infos } = await p.getTabDiscardsInfo(); const tab = infos.find((i) => i.tabUrl === ${JSON.stringify(url)}); if (!tab) throw new Error('no discards entry for ${url}'); ${op}`)
     const entries = [
-      { name: 'click', effect: 'click', run: (t) => tool('browser.act', { targetId: t.targetId, steps: [{ type: 'click', role: 'button', name: 'Go' }] }) },
-      { name: 'observe', effect: 'load', read: true, run: (t) => tool('browser.observe', { targetId: t.targetId, mode: 'text' }) },
+      { name: 'click', effect: 'click', run: (t) => tool('browser_act', { targetId: t.targetId, steps: [{ type: 'click', role: 'button', name: 'Go' }] }) },
+      { name: 'observe', effect: 'load', read: true, run: (t) => tool('browser_observe', { targetId: t.targetId, mode: 'text' }) },
     ]
     const failures = []
     const timings = {}
@@ -1853,10 +1853,10 @@ try {
   check('FROZEN: acts and reads resume a tab Chrome froze, before or mid-action', async () => {
     const devtools = await browserSession()
     const entries = {
-      click: { effect: 'click', want: /alert DONE click/, run: (t) => tool('browser.act', { targetId: t.targetId, steps: [{ type: 'click', role: 'button', name: 'Go' }] }) },
-      observe: { effect: 'load', read: true, want: /LOADED/, run: (t) => tool('browser.observe', { targetId: t.targetId, mode: 'text' }) },
-      extract: { effect: 'load', read: true, want: /LOADED/, run: (t) => tool('browser.extract', { tabId: t.tabId }).then((r) => ({ ...r, content: [{ type: 'text', text: r.structuredContent.text }] })) },
-      wait: { effect: 'load', want: /waited \d+ms until text "LOADED the held" appears/, run: (t) => tool('browser.act', { targetId: t.targetId, steps: [{ type: 'wait', text: 'LOADED the held' }] }) },
+      click: { effect: 'click', want: /alert DONE click/, run: (t) => tool('browser_act', { targetId: t.targetId, steps: [{ type: 'click', role: 'button', name: 'Go' }] }) },
+      observe: { effect: 'load', read: true, want: /LOADED/, run: (t) => tool('browser_observe', { targetId: t.targetId, mode: 'text' }) },
+      extract: { effect: 'load', read: true, want: /LOADED/, run: (t) => tool('browser_extract', { tabId: t.tabId }).then((r) => ({ ...r, content: [{ type: 'text', text: r.structuredContent.text }] })) },
+      wait: { effect: 'load', want: /waited \d+ms until text "LOADED the held" appears/, run: (t) => tool('browser_act', { targetId: t.targetId, steps: [{ type: 'wait', text: 'LOADED the held' }] }) },
     }
     const cells = [
       ['frozen before', 'click'],
@@ -1938,11 +1938,11 @@ try {
     // check's call on a shared session would move it.
     const session = await connectClient()
     const tool = toolOn(session)
-    const opened = (await tool('browser.open', { url: `${rootUrl}/token-form` })).structuredContent
+    const opened = (await tool('browser_open', { url: `${rootUrl}/token-form` })).structuredContent
     const targetId = opened.targetId
     try {
       const started = performance.now()
-      const result = text(await tool('browser.act', { targetId, steps: [
+      const result = text(await tool('browser_act', { targetId, steps: [
         { type: 'fill', role: 'textbox', name: 'Token name', value: 'rss-dispatch' },
         { type: 'click', role: 'button', name: 'Expiration' },
         { type: 'click', role: 'menuitem', name: '90 days' },
@@ -1965,71 +1965,71 @@ try {
       assert.ok(elapsed < 8000, `${elapsed}ms\n${result}`)
       // One date input is one fillable node; its month/day/year parts and a
       // button's echoed label are not separate lines.
-      const page = text(await tool('browser.observe', { maxChars: 12000 }))
+      const page = text(await tool('browser_observe', { maxChars: 12000 }))
       assert.match(page, /\[[a-z]{3}\d+\] Date "Expires"/)
       assert.doesNotMatch(page, /spinbutton|StaticText "Generate token"/)
       // Single-action tools default to this session's last target.
-      await tool('browser.fill', { role: 'Date', name: 'Expires', value: '12/15/2026' }, /A date input takes YYYY-MM-DD/)
-      assert.match(text(await tool('browser.fill', { role: 'Date', name: 'Expires', value: '2026-12-15' })), new RegExp(`^targetId: ${targetId}\\nfilled \\w+ \\(Date "Expires"\\)$`))
-      assert.match(text(await tool('browser.click', { role: 'button', name: 'Permissions' })), /opened dialog "Permissions"; controls \w+ checkbox "Contents"/)
-      assert.match(text(await tool('browser.press', { key: 'Escape' })), /\npressed Escape → closed dialog "Permissions" \(settled \d+ms\)$/)
-      await tool('browser.press', { key: 'Esc4pe' }, /Unknown key Esc4pe/)
-      await tool('browser.act', { targetId, steps: [{ type: 'click', role: 'menuitem', name: 'Read and write' }] }, /No visible menuitem named "Read and write"/)
-      const menu = text(await tool('browser.act', { targetId, steps: [{ type: 'click', role: 'button', name: 'Access' }] }))
+      await tool('browser_fill', { role: 'Date', name: 'Expires', value: '12/15/2026' }, /A date input takes YYYY-MM-DD/)
+      assert.match(text(await tool('browser_fill', { role: 'Date', name: 'Expires', value: '2026-12-15' })), new RegExp(`^targetId: ${targetId}\\nfilled \\w+ \\(Date "Expires"\\)$`))
+      assert.match(text(await tool('browser_click', { role: 'button', name: 'Permissions' })), /opened dialog "Permissions"; controls \w+ checkbox "Contents"/)
+      assert.match(text(await tool('browser_press', { key: 'Escape' })), /\npressed Escape → closed dialog "Permissions" \(settled \d+ms\)$/)
+      await tool('browser_press', { key: 'Esc4pe' }, /Unknown key Esc4pe/)
+      await tool('browser_act', { targetId, steps: [{ type: 'click', role: 'menuitem', name: 'Read and write' }] }, /No visible menuitem named "Read and write"/)
+      const menu = text(await tool('browser_act', { targetId, steps: [{ type: 'click', role: 'button', name: 'Access' }] }))
       // A near-miss role names what is there instead of only failing.
-      await tool('browser.act', { targetId, steps: [{ type: 'click', role: 'menuitemradio', name: 'Read and write' }] }, /No visible menuitemradio named "Read and write"; visible with other roles: menuitem "Read and write"/)
+      await tool('browser_act', { targetId, steps: [{ type: 'click', role: 'menuitemradio', name: 'Read and write' }] }, /No visible menuitemradio named "Read and write"; visible with other roles: menuitem "Read and write"/)
       const listed = /([a-z]{3}\d+) menuitem "Read-only"/.exec(menu)?.[1]
       assert.ok(listed, menu)
-      assert.match(text(await tool('browser.act', { targetId, steps: [{ type: 'click', refId: listed }] })), /closed menu "Access".*text "Access: Read-only"/)
-      await tool('browser.act', { targetId, steps: [{ type: 'click', role: 'button', name: 'e' }] }, /visible button elements named "e": \[[a-z]{3}\d+\] button/)
-      await tool('browser.act', { targetId, steps: [{ type: 'click', role: 'button', name: 'Generate', refId: 'kqx1' }] }, /exactly one target/)
+      assert.match(text(await tool('browser_act', { targetId, steps: [{ type: 'click', refId: listed }] })), /closed menu "Access".*text "Access: Read-only"/)
+      await tool('browser_act', { targetId, steps: [{ type: 'click', role: 'button', name: 'e' }] }, /visible button elements named "e": \[[a-z]{3}\d+\] button/)
+      await tool('browser_act', { targetId, steps: [{ type: 'click', role: 'button', name: 'Generate', refId: 'kqx1' }] }, /exactly one target/)
       // A form post that answers after the quiet period still reports the navigation.
-      assert.match(text(await tool('browser.act', { targetId, steps: [{ type: 'click', role: 'button', name: 'Submit post' }] })), /→ navigated to \S+\/slow-post/)
+      assert.match(text(await tool('browser_act', { targetId, steps: [{ type: 'click', role: 'button', name: 'Submit post' }] })), /→ navigated to \S+\/slow-post/)
     } finally {
-      await tool('browser.close', { targetId })
+      await tool('browser_close', { targetId })
       await session.close()
     }
   })
   check('AGENT: the shapes agents reach for resolve in one call', { exclusive: true }, async () => {
     // Exclusive: the popup window takes focus. Its own session, since
-    // browser.close without a targetId uses the session's last target.
+    // browser_close without a targetId uses the session's last target.
     const session = await connectClient()
     const tool = toolOn(session)
-    const { targetId } = (await tool('browser.open', { url: `${rootUrl}/agent-shapes`, observe: false })).structuredContent
+    const { targetId } = (await tool('browser_open', { url: `${rootUrl}/agent-shapes`, observe: false })).structuredContent
     try {
       // Identical names fail, but name each candidate's ref and place.
-      const ambiguous = await tool('browser.click', { role: 'button', name: 'Create API key' }, /2 visible button elements named "Create API key": \[[a-z]{3}\d+\] button "Create API key" in banner, \[[a-z]{3}\d+\] button "Create API key" in main; act on one by its ref/)
+      const ambiguous = await tool('browser_click', { role: 'button', name: 'Create API key' }, /2 visible button elements named "Create API key": \[[a-z]{3}\d+\] button "Create API key" in banner, \[[a-z]{3}\d+\] button "Create API key" in main; act on one by its ref/)
       const second = /\[([a-z]{3}\d+)\] button "Create API key" in main/.exec(text(ambiguous))[1]
-      assert.match(text(await tool('browser.click', { refId: second })), /text "CREATE create2"/)
+      assert.match(text(await tool('browser_click', { refId: second })), /text "CREATE create2"/)
       // A name without a role matches any interactive role: this "button" is a link.
-      assert.match(text(await tool('browser.click', { name: 'Fix record' })), /clicked [a-z]{3}\d+ \("Fix record"\) → text "FIXED"/)
+      assert.match(text(await tool('browser_click', { name: 'Fix record' })), /clicked [a-z]{3}\d+ \("Fix record"\) → text "FIXED"/)
       // fill on a custom select opens it and clicks the option once it is on screen.
-      await tool('browser.fill', { name: 'Permission', value: 'Send emails only' }, /No option named "Send emails only" in [a-z]{3}\d+; its options: "Full access", "Sending access"/)
-      assert.match(text(await tool('browser.fill', { name: 'Permission', value: 'Sending access' })), /filled [a-z]{3}\d+ \("Permission"\) → closed listbox .*"PERMISSION Sending access"/)
+      await tool('browser_fill', { name: 'Permission', value: 'Send emails only' }, /No option named "Send emails only" in [a-z]{3}\d+; its options: "Full access", "Sending access"/)
+      assert.match(text(await tool('browser_fill', { name: 'Permission', value: 'Sending access' })), /filled [a-z]{3}\d+ \("Permission"\) → closed listbox .*"PERMISSION Sending access"/)
       // An opened dialog's text is reported, not only its controls.
-      assert.match(text(await tool('browser.click', { name: 'Show key' })), /opened dialog "View API key".*text "KEY_ab12cd"/)
+      assert.match(text(await tool('browser_click', { name: 'Show key' })), /opened dialog "View API key".*text "KEY_ab12cd"/)
       // A popup the click opened becomes a target; its closing itself is reported.
-      const opened = text(await tool('browser.click', { name: 'edit info' }))
+      const opened = text(await tool('browser_click', { name: 'edit info' }))
       const popup = /opened popup (flow-[0-9a-f]+) \(\S+\/agent-popup\)/.exec(opened)?.[1]
       assert.ok(popup, opened)
-      assert.match(text(await tool('browser.click', { targetId: popup, name: 'Save Changes' })), /the page closed its tab/)
+      assert.match(text(await tool('browser_click', { targetId: popup, name: 'Save Changes' })), /the page closed its tab/)
       // A tabId passed as a targetId says how to attach it.
-      await tool('browser.observe', { targetId: '12345' }, /looks like a tabId.*browser\.attach \{tabId: 12345\}/)
-      // No steps with close:true closes; browser.close defaults to the last target.
-      assert.match(text(await tool('browser.act', { targetId, steps: [], close: true })), new RegExp(`closed ${targetId}`))
-      await tool('browser.act', { targetId, steps: [] }, /act requires 1–32 ordered steps, or none with close:true/)
-      const other = (await tool('browser.open', { url: `${rootUrl}/blank`, observe: false })).structuredContent.targetId
-      assert.match(text(await tool('browser.close', {})), new RegExp(other))
+      await tool('browser_observe', { targetId: '12345' }, /looks like a tabId.*browser_attach \{tabId: 12345\}/)
+      // No steps with close:true closes; browser_close defaults to the last target.
+      assert.match(text(await tool('browser_act', { targetId, steps: [], close: true })), new RegExp(`closed ${targetId}`))
+      await tool('browser_act', { targetId, steps: [] }, /act requires 1–32 ordered steps, or none with close:true/)
+      const other = (await tool('browser_open', { url: `${rootUrl}/blank`, observe: false })).structuredContent.targetId
+      assert.match(text(await tool('browser_close', {})), new RegExp(other))
     } finally {
-      await tool('browser.close', { targetId }).catch(() => {})
+      await tool('browser_close', { targetId }).catch(() => {})
       await session.close()
     }
   })
   // Exclusive: its fallback cases read the full tree, which stalls the
   // service worker for every tab for seconds.
   check('LARGE: name targets on a 100k-node page resolve without a full tree read', { exclusive: true }, async () => {
-    const { targetId } = (await tool('browser.open', { url: `${rootUrl}/large-table`, observe: false })).structuredContent
-    const act = async (steps, errorExpected) => text(await tool('browser.act', { targetId, steps }, errorExpected))
+    const { targetId } = (await tool('browser_open', { url: `${rootUrl}/large-table`, observe: false })).structuredContent
+    const act = async (steps, errorExpected) => text(await tool('browser_act', { targetId, steps }, errorExpected))
     try {
       // With two full tree reads this click took about 12 s; the first act
       // also pays for Chrome building the page's AX tree.
@@ -2052,13 +2052,13 @@ try {
       assert.match(await act([{ type: 'click', role: 'button', name: 'EXPORT' }]), /clicked \w+/)
       await act([{ type: 'click', role: 'button', name: 'export' }], /2 visible button elements named "export"/)
     } finally {
-      await tool('browser.close', { targetId })
+      await tool('browser_close', { targetId })
     }
   })
   check('BRIEF: a run of field steps skips quiet waits that saw nothing, and waits for the ones that did', async () => {
-    const { targetId } = (await tool('browser.open', { url: `${rootUrl}/cascade-form`, observe: false })).structuredContent
+    const { targetId } = (await tool('browser_open', { url: `${rootUrl}/cascade-form`, observe: false })).structuredContent
     try {
-      const r = await tool('browser.act', { targetId, steps: [
+      const r = await tool('browser_act', { targetId, steps: [
         { type: 'fill', role: 'textbox', name: 'First name', value: 'Ada' },
         { type: 'fill', role: 'textbox', name: 'Last name', value: 'Lovelace' },
         { type: 'select', role: 'combobox', name: 'Country', value: 'United States' },
@@ -2074,36 +2074,36 @@ try {
       // City is the last field step of its run: a full wait.
       assert.ok(settled[4] >= 400, `City settled in ${settled[4]} ms`)
     } finally {
-      await tool('browser.close', { targetId })
+      await tool('browser_close', { targetId })
     }
-    const overwrite = (await tool('browser.open', { url: `${rootUrl}/overwrite-form`, observe: false })).structuredContent.targetId
+    const overwrite = (await tool('browser_open', { url: `${rootUrl}/overwrite-form`, observe: false })).structuredContent.targetId
     try {
-      const r = text(await tool('browser.act', { targetId: overwrite, steps: [
+      const r = text(await tool('browser_act', { targetId: overwrite, steps: [
         { type: 'fill', role: 'textbox', name: 'City', value: 'Salem' },
         { type: 'fill', role: 'textbox', name: 'ZIP', value: '97001' },
         { type: 'select', role: 'combobox', name: 'Country', value: 'United States' },
       ] }))
       assert.match(r, /selected \w+ \(combobox "Country"\) → page changed earlier fields: \w+ now "Portland"/, r)
     } finally {
-      await tool('browser.close', { targetId: overwrite })
+      await tool('browser_close', { targetId: overwrite })
     }
   })
   check('SUBMIT: a click whose request answers late, then navigates, reports the navigation', async () => {
-    const { targetId } = (await tool('browser.open', { url: `${rootUrl}/fetch-submit`, observe: false })).structuredContent
+    const { targetId } = (await tool('browser_open', { url: `${rootUrl}/fetch-submit`, observe: false })).structuredContent
     try {
-      const clicked = text(await tool('browser.act', { targetId, steps: [{ type: 'click', role: 'button', name: 'Submit' }] }))
+      const clicked = text(await tool('browser_act', { targetId, steps: [{ type: 'click', role: 'button', name: 'Submit' }] }))
       assert.match(clicked, /→ navigated to \S+\/blank\?saved/, clicked)
     } finally {
-      await tool('browser.close', { targetId })
+      await tool('browser_close', { targetId })
     }
   })
   check('F: scroll, hit acceptance, scope replacement and text cursor', async () => {
-    const opened = (await tool('browser.open', { url: `${rootUrl}/f-contract`, observe: false })).structuredContent
+    const opened = (await tool('browser_open', { url: `${rootUrl}/f-contract`, observe: false })).structuredContent
     const targetId = opened.targetId
-    const act = async (steps, errorExpected) => text(await tool('browser.act', { targetId, steps }, errorExpected))
+    const act = async (steps, errorExpected) => text(await tool('browser_act', { targetId, steps }, errorExpected))
     try {
       assert.equal(opened.ready, undefined)
-      const page = text(await tool('browser.observe', { targetId }))
+      const page = text(await tool('browser_observe', { targetId }))
       const comments = refFor(page, 'region', 'Comments')
       const feed = refFor(page, 'region', 'Feed')
       const item = refFor(page, 'article', 'Feed item')
@@ -2113,7 +2113,7 @@ try {
       await act([{ type: 'scroll', refId: item, direction: 'right' }], /Nothing scrolls right from/)
       await act([{ type: 'evaluate', code: '(()=>{scrollTo(0,0);return 1})()' }])
 
-      const fresh = text(await tool('browser.observe', { targetId }))
+      const fresh = text(await tool('browser_observe', { targetId }))
       const subscribe = refFor(fresh, 'checkbox', 'Subscribe')
       const slotted = refFor(fresh, 'button', 'Slotted action')
       assert.match(await act([{ type: 'click', refId: subscribe }]), new RegExp(`\\nclicked ${subscribe} → text "SUB:true" \\(settled \\d+ms\\)$`))
@@ -2123,23 +2123,23 @@ try {
       const optionB = refFor(fresh, 'radio', 'Option B')
       const replaced = await act([{ type: 'check', refId: optionB }, { type: 'observe', refId: group, filter: 'interactive' }])
       assert.match(replaced, new RegExp(`^targetId: ${targetId}\\nchecked ${optionB} → text "OPTS_REPLACED" \\(settled \\d+ms\\)\\nobserved:\\nscope ${group} was replaced; observed page\\nFrames: 1`))
-      await tool('browser.observe', { targetId, refId: group }, new RegExp(`Scoped ref ${group} is gone`))
+      await tool('browser_observe', { targetId, refId: group }, new RegExp(`Scoped ref ${group} is gone`))
 
-      const head = text(await tool('browser.observe', { targetId, mode: 'text', maxChars: 40 }))
+      const head = text(await tool('browser_observe', { targetId, mode: 'text', maxChars: 40 }))
       const cursor = Number(/continue with cursor=(\d+)/.exec(head)[1])
       assert.equal(cursor, 40)
-      const tail = text(await tool('browser.observe', { targetId, mode: 'text', maxChars: 20000, cursor }))
+      const tail = text(await tool('browser_observe', { targetId, mode: 'text', maxChars: 20000, cursor }))
       assert.ok(!tail.includes('continue with cursor') && tail.includes('TEXT_END'), tail)
-      await tool('browser.observe', { targetId, mode: 'text', filter: 'interactive' }, /refId\/filter\/depth\/compact require mode a11y/)
-      assert.equal(refFor(text(await tool('browser.observe', { targetId, refId: feed, depth: 1 })), 'region', 'Feed'), feed)
-      const nav = (await tool('browser.act', { targetId, steps: [{ type: 'navigate', url: `${rootUrl}/blank` }, { type: 'evaluate', code: 'document.title' }] })).structuredContent
+      await tool('browser_observe', { targetId, mode: 'text', filter: 'interactive' }, /refId\/filter\/depth\/compact require mode a11y/)
+      assert.equal(refFor(text(await tool('browser_observe', { targetId, refId: feed, depth: 1 })), 'region', 'Feed'), feed)
+      const nav = (await tool('browser_act', { targetId, steps: [{ type: 'navigate', url: `${rootUrl}/blank` }, { type: 'evaluate', code: 'document.title' }] })).structuredContent
       assert.equal(nav.results[1].result, 'Benchmark ready')
     } finally {
-      await tool('browser.close', { targetId })
+      await tool('browser_close', { targetId })
     }
   })
   check('N: network capture returns the triggered request and its body in one call', async () => {
-    const captured = await tool('browser.network.capture', {
+    const captured = await tool('browser_network_capture', {
       url: `${rootUrl}/blank?n=1`,
       code: "fetch('/net-echo?bro=live-network', {cache: 'no-store'}).then(r => r.json())",
       urlIncludes: '/net-echo?bro=live-network',
@@ -2152,15 +2152,15 @@ try {
     assert.equal(JSON.parse(result.requests[0].body).bro, 'live-network')
   })
   check('W: an owned tab groups in its own window while a popup has focus', { exclusive: true }, async () => {
-    const opener = (await tool('browser.open', { url: `${rootUrl}/popup-opener`, observe: false })).structuredContent
+    const opener = (await tool('browser_open', { url: `${rootUrl}/popup-opener`, observe: false })).structuredContent
     try {
-      await tool('browser.click', { targetId: opener.targetId, role: 'button', name: 'Open popup' })
+      await tool('browser_click', { targetId: opener.targetId, role: 'button', name: 'Open popup' })
       // The popup is the focused window; the group must not be created there.
-      const owned = (await tool('browser.open', { url: `${rootUrl}/blank`, ownerSessionId: 'popup-focus', label: 'Popup focus', observe: false })).structuredContent
-      await tool('browser.close', { targetId: owned.targetId })
+      const owned = (await tool('browser_open', { url: `${rootUrl}/blank`, ownerSessionId: 'popup-focus', label: 'Popup focus', observe: false })).structuredContent
+      await tool('browser_close', { targetId: owned.targetId })
     } finally {
-      await tool('browser.act', { targetId: opener.targetId, steps: [{ type: 'evaluate', code: 'window._popup?.close(); 1' }] }).catch(() => {})
-      await tool('browser.close', { targetId: opener.targetId })
+      await tool('browser_act', { targetId: opener.targetId, steps: [{ type: 'evaluate', code: 'window._popup?.close(); 1' }] }).catch(() => {})
+      await tool('browser_close', { targetId: opener.targetId })
     }
   })
   // Opening a window takes focus and changes which window is current.
@@ -2214,24 +2214,24 @@ try {
     // observe proceeds after the ~4s cap.
     tasks.push(attempt('held DOMContentLoaded cap', async () => {
       let started = performance.now()
-      const held = JSON.parse(text(await tool('browser.open', { url: `${rootUrl}/slow-ready`, observe: false })))
+      const held = JSON.parse(text(await tool('browser_open', { url: `${rootUrl}/slow-ready`, observe: false })))
       const heldOpenMs = Math.round(performance.now() - started)
       assert.ok(held.ready === undefined && heldOpenMs < 250, `${heldOpenMs}ms ${JSON.stringify(held)}`)
       try {
         started = performance.now()
-        const shell = text(await tool('browser.observe', { targetId: held.targetId }))
+        const shell = text(await tool('browser_observe', { targetId: held.targetId }))
         const heldObserveMs = Math.round(performance.now() - started)
         assert.ok(heldObserveMs >= 3500 && heldObserveMs < 6000, `${heldObserveMs}ms`)
         assert.match(shell, /Loading/)
       } finally {
-        const closed = await tool('browser.close', { targetId: held.targetId })
+        const closed = await tool('browser_close', { targetId: held.targetId })
         assert.equal((closed.structuredContent ?? JSON.parse(text(closed))).closed, true)
       }
     }))
 
     // minChars the page never reaches is reported, not papered over.
     tasks.push(attempt('unreachable minChars via extract', async () => {
-      const short = (await tool('browser.extract', { url: `${rootUrl}/blank?e=unreachable`, minChars: 500 })).structuredContent
+      const short = (await tool('browser_extract', { url: `${rootUrl}/blank?e=unreachable`, minChars: 500 })).structuredContent
       assert.equal(short.status, 'partial', JSON.stringify(short))
       assert.equal(short.diagnostics.ready, false)
     }))
@@ -2240,7 +2240,7 @@ try {
     const standardShapes = shapes.map((shape, index) => ({ shape, index })).filter(({ shape }) => !shape.args)
     tasks.push(attempt('multi-URL batch extract', async () => {
       const started = performance.now()
-      const batch = (await tool('browser.batch.extract', {
+      const batch = (await tool('browser_batch_extract', {
         urls: standardShapes.map(({ shape, index }) => urlFor(shape, index, 'batch')),
         maxChars: 20000,
       })).structuredContent
@@ -2256,7 +2256,7 @@ try {
     tasks.push(attempt(`${shapes[minCharsIndex].name} via batch`, async () => {
       const shape = shapes[minCharsIndex]
       const started = performance.now()
-      const [result] = (await tool('browser.batch.extract', { urls: [urlFor(shape, minCharsIndex, 'batch')], maxChars: 20000, ...shape.args })).structuredContent.results
+      const [result] = (await tool('browser_batch_extract', { urls: [urlFor(shape, minCharsIndex, 'batch')], maxChars: 20000, ...shape.args })).structuredContent.results
       assert.equal(result.status, 'ok', `${shape.name} via batch: ${JSON.stringify(result)}`)
       verify(shape, 'batch', result.text, Math.round(performance.now() - started))
     }))
@@ -2265,19 +2265,19 @@ try {
       const paths = shape.paths ?? ['extract', 'batch', 'observe']
       if (paths.includes('extract')) tasks.push(attempt(`${shape.name} via extract`, async () => {
         const started = performance.now()
-        const result = (await tool('browser.extract', { url: urlFor(shape, index, 'extract'), ...(shape.args ?? {}) })).structuredContent
+        const result = (await tool('browser_extract', { url: urlFor(shape, index, 'extract'), ...(shape.args ?? {}) })).structuredContent
         assert.equal(result.status, 'ok', `${shape.name} via extract: ${JSON.stringify(result)}`)
         verify(shape, 'extract', result.text, Math.round(performance.now() - started))
         timings[`${shape.name} extract`] = result.diagnostics.elapsedMs
       }))
       if (paths.includes('observe')) tasks.push(attempt(`${shape.name} via observe`, async () => {
-        const opened = (await tool('browser.open', { url: urlFor(shape, index, 'observe'), observe: false })).structuredContent
+        const opened = (await tool('browser_open', { url: urlFor(shape, index, 'observe'), observe: false })).structuredContent
         try {
           const started = performance.now()
-          const read = text(await tool('browser.observe', { targetId: opened.targetId, mode: 'text' }))
+          const read = text(await tool('browser_observe', { targetId: opened.targetId, mode: 'text' }))
           verify(shape, 'observe', read, Math.round(performance.now() - started))
         } finally {
-          await tool('browser.close', { targetId: opened.targetId })
+          await tool('browser_close', { targetId: opened.targetId })
         }
       }))
     }
@@ -2285,7 +2285,7 @@ try {
     // open default observation + close:true.
     tasks.push(attempt('open default observe and close:true', async () => {
       const started = performance.now()
-      const opened = await tool('browser.open', { url: `${rootUrl}/blank?s=2` })
+      const opened = await tool('browser_open', { url: `${rootUrl}/blank?s=2` })
       const openMs = Math.round(performance.now() - started)
       const targetId = opened.structuredContent.targetId
       let closed = false
@@ -2294,14 +2294,14 @@ try {
         assert.match(first, /^targetId: \S+  url: /)
         assert.match(first, /StaticText "Ready"/)
         assert.ok(openMs < 2000, `open with first observation took ${openMs}ms`)
-        const read = await tool('browser.observe', { targetId, mode: 'text', close: true })
+        const read = await tool('browser_observe', { targetId, mode: 'text', close: true })
         assert.equal(read.structuredContent.closed, true, text(read))
         assert.match(text(read), /Ready\nclosed /)
         closed = true
-        const again = await tool('browser.observe', { targetId }, /unknown flow session/)
+        const again = await tool('browser_observe', { targetId }, /unknown flow session/)
         assert.equal(again.isError, true, text(again))
       } finally {
-        if (!closed) await tool('browser.close', { targetId })
+        if (!closed) await tool('browser_close', { targetId })
       }
     }))
 
@@ -2310,10 +2310,10 @@ try {
     return timings
   })
   check('G: truncation footer lists scoped refs, ceilings, and in-place extract', async () => {
-    const opened = (await tool('browser.open', { url: `${rootUrl}/g-long`, observe: false })).structuredContent
+    const opened = (await tool('browser_open', { url: `${rootUrl}/g-long`, observe: false })).structuredContent
     const targetId = opened.targetId
     try {
-      const page = text(await tool('browser.observe', { targetId, maxChars: 20000 }))
+      const page = text(await tool('browser_observe', { targetId, maxChars: 20000 }))
       assert.ok(page.length <= 12000, `a11y is capped at 12000: ${page.length}`)
       const [body, footer] = page.split('\n[Truncated at 12000 chars; continue with cursor=')
       assert.ok(footer, page.slice(-600))
@@ -2322,32 +2322,32 @@ try {
       const reviews = refFor(sections.join('\n'), 'region', 'Reviews')
       assert.deepEqual(sections.map((line) => line.replace(/\[[a-z]{3}\d+\] /, '')), ['  region "Reviews"', '  heading "Reviews"', '  contentinfo ""'])
       assert.ok(!body.includes('REVIEW_OK') && !body.includes(`[${reviews}]`))
-      const scoped = text(await tool('browser.observe', { targetId, refId: reviews }))
+      const scoped = text(await tool('browser_observe', { targetId, refId: reviews }))
       assert.ok(scoped.includes('REVIEW_OK') && !scoped.includes('Truncated'), scoped)
 
-      const content = text(await tool('browser.observe', { targetId, mode: 'text', maxChars: 20000 }))
+      const content = text(await tool('browser_observe', { targetId, mode: 'text', maxChars: 20000 }))
       assert.ok(content.includes('REVIEW_OK') && content.length <= 20000, content.slice(-300))
-      await tool('browser.observe', { targetId, maxChars: 20001 }, /maxChars is at most 20000/)
+      await tool('browser_observe', { targetId, maxChars: 20001 }, /maxChars is at most 20000/)
 
       // Extract without a url reads an existing tab in place and leaves it open.
-      const inPlace = (await tool('browser.extract', { tabId: opened.tabId })).structuredContent
+      const inPlace = (await tool('browser_extract', { tabId: opened.tabId })).structuredContent
       assert.equal(inPlace.status, 'ok', JSON.stringify(inPlace))
       assert.equal(inPlace.tabId, opened.tabId)
       assert.match(inPlace.text, /REVIEW_OK/)
-      const title = await tool('browser.act', { targetId, steps: [{ type: 'evaluate', code: 'document.title' }] })
+      const title = await tool('browser_act', { targetId, steps: [{ type: 'evaluate', code: 'document.title' }] })
       assert.match(title.structuredContent.results[0].result, /G long/)
     } finally {
-      await tool('browser.close', { targetId })
+      await tool('browser_close', { targetId })
     }
   })
   check('H1: act wait returns when its condition holds; a timeout continues', async () => {
-    const opened = (await tool('browser.open', { url: `${rootUrl}/h-delayed`, observe: false })).structuredContent
+    const opened = (await tool('browser_open', { url: `${rootUrl}/h-delayed`, observe: false })).structuredContent
     const targetId = opened.targetId
     try {
-      const page = text(await tool('browser.observe', { targetId, filter: 'interactive' }))
+      const page = text(await tool('browser_observe', { targetId, filter: 'interactive' }))
       const [go, submit, dismiss] = [['button', 'Load results'], ['button', 'Submit'], ['button', 'Dismiss']].map(([role, name]) => refFor(page, role, name))
-      const promo = refFor(text(await tool('browser.observe', { targetId })), 'alert', 'Promo')
-      const loaded = text(await tool('browser.act', { targetId, steps: [
+      const promo = refFor(text(await tool('browser_observe', { targetId })), 'alert', 'Promo')
+      const loaded = text(await tool('browser_act', { targetId, steps: [
         { type: 'click', refId: go },
         // Case- and whitespace-insensitive, like an accessible name.
         { type: 'wait', text: 'results_ready  with' },
@@ -2366,18 +2366,18 @@ try {
       assert.match(lines[6], new RegExp(`^waited \\d+ms until ${promo} is hidden$`))
 
       const started = performance.now()
-      const timedOut = await tool('browser.act', { targetId, steps: [
+      const timedOut = await tool('browser_act', { targetId, steps: [
         { type: 'wait', text: 'NEVER_THERE', timeoutMs: 600 },
         { type: 'evaluate', code: "document.querySelector('#out').textContent" },
       ] })
       assert.equal((timedOut.structuredContent ?? {}).status, 'ok')
       assert.match(text(timedOut), /\nwait not met after (6\d\d|7\d\d)ms: text "NEVER_THERE" appears; continuing\nevaluated: RESULTS_READY/)
       assert.ok(performance.now() - started < 3000)
-      await tool('browser.act', { targetId, steps: [{ type: 'wait', ms: 500 }] }, /act wait takes a condition, not a delay/)
-      await tool('browser.act', { targetId, steps: [{ type: 'wait', text: 'x', timeoutMs: 15001 }] }, true)
+      await tool('browser_act', { targetId, steps: [{ type: 'wait', ms: 500 }] }, /act wait takes a condition, not a delay/)
+      await tool('browser_act', { targetId, steps: [{ type: 'wait', text: 'x', timeoutMs: 15001 }] }, true)
       return { textWaitMs: ms }
     } finally {
-      await tool('browser.close', { targetId })
+      await tool('browser_close', { targetId })
     }
   })
   check('WATCH: a watch pushes late, re-rendered, navigated, background and transient changes and a closed tab within a second, reports a timeout, stays quiet on a churning page, and follows a cross-site iframe chat, through the MCP read, the CLI stream and the wait step', { long: true }, async () => {
@@ -2408,7 +2408,7 @@ try {
         let out = ''
         let err = ''
         const listed = onStart && waitUntil(async () =>
-          (await tool('browser.watch', { list: true })).structuredContent.watches
+          (await tool('browser_watch', { list: true })).structuredContent.watches
             .find((w) => w.targetId === start.targetId && w.active), 'listed watch').then(onStart)
         // Rethrown when the run exits; caught here so it is not unhandled first.
         listed?.catch(() => {})
@@ -2464,19 +2464,19 @@ try {
         try {
           const start = { targetId, text: 'Done', maxDurationMs: shape.name === 'timeout' ? 2500 : 15000, intervalMs: 60000 }
           if (shape.node && entry !== 'wait') {
-            const tree = text(await tool('browser.observe', { targetId }))
+            const tree = text(await tool('browser_observe', { targetId }))
             start.refId = refFor(tree, 'status', 'Job 1')
           }
           let reason
           let reported
           let events = []
           if (entry === 'mcp') {
-            let r = (await tool('browser.watch', start)).structuredContent
+            let r = (await tool('browser_watch', start)).structuredContent
             const id = r.watchId
             events.push(...r.events)
             await afterStart()
             while (r.active) {
-              r = (await tool('browser.watch', { watchId: id, cursor: r.cursor, waitMs: 20000 })).structuredContent
+              r = (await tool('browser_watch', { watchId: id, cursor: r.cursor, waitMs: 20000 })).structuredContent
               events.push(...r.events)
             }
             reason = r.reason
@@ -2495,7 +2495,7 @@ try {
                 closed = true
                 await closeTabAt(`key=${encodeURIComponent(key)}`)
               })
-            const r = await tool('browser.act', { targetId, steps: [{ type: 'wait', text: 'Done', timeoutMs: shape.name === 'timeout' ? 2500 : 12000 }] },
+            const r = await tool('browser_act', { targetId, steps: [{ type: 'wait', text: 'Done', timeoutMs: shape.name === 'timeout' ? 2500 : 12000 }] },
               shape.name === 'close' && /failed at step 1 \(wait\): tab \d+ closed/)
             await closing
             reason = r.isError ? 'tabClosed' : r.structuredContent.results[0].met ? 'met' : 'timeout'
@@ -2525,18 +2525,18 @@ try {
         const opened = await openTarget(`${rootUrl}/watch?shape=churn`, false)
         const { targetId } = opened
         try {
-          let r = (await tool('browser.watch', { targetId, change: true, intervalMs: 1000 })).structuredContent
+          let r = (await tool('browser_watch', { targetId, change: true, intervalMs: 1000 })).structuredContent
           const events = [...r.events]
           const until = performance.now() + 1500
           while (performance.now() < until) {
-            r = (await tool('browser.watch', { watchId: r.watchId, cursor: r.cursor, waitMs: Math.max(0, Math.round(until - performance.now())) })).structuredContent
+            r = (await tool('browser_watch', { watchId: r.watchId, cursor: r.cursor, waitMs: Math.max(0, Math.round(until - performance.now())) })).structuredContent
             events.push(...r.events)
           }
           await new Promise((done) => setTimeout(done, 1100))
-          r = (await tool('browser.watch', { watchId: r.watchId, cursor: r.cursor, waitMs: 0 })).structuredContent
+          r = (await tool('browser_watch', { watchId: r.watchId, cursor: r.cursor, waitMs: 0 })).structuredContent
           events.push(...r.events)
-          await tool('browser.watch', { watchId: r.watchId, stop: true })
-          const tasks = Number(text(await tool('browser.act', { targetId, steps: [{ type: 'evaluate', code: 'churnTasks' }] })).match(/evaluated: (\d+)/)?.[1])
+          await tool('browser_watch', { watchId: r.watchId, stop: true })
+          const tasks = Number(text(await tool('browser_act', { targetId, steps: [{ type: 'evaluate', code: 'churnTasks' }] })).match(/evaluated: (\d+)/)?.[1])
           assert.deepEqual(events.map((e) => e.type), ['initial'], JSON.stringify(events))
           assert.ok(tasks >= 10, `the page churned only ${tasks} tasks`)
           assert.ok(r.pageChecks > 0 && r.pageChecks <= tasks + 6, `${r.pageChecks} checks for ${tasks} tasks of 10 mutations`)
@@ -2556,29 +2556,29 @@ try {
         const started = performance.now()
         try {
           const frame = { frameId: await waitUntil(async () =>
-            frameIn(text(await tool('browser.observe', { targetId })), '/watch-chat-frame'), 'chat frame') }
+            frameIn(text(await tool('browser_observe', { targetId })), '/watch-chat-frame'), 'chat frame') }
           if (entry === 'mcp frameId') {
-            let r = (await tool('browser.watch', { targetId, frameId: frame.frameId, css: 'li.msg', count: true, intervalMs: 60000 })).structuredContent
+            let r = (await tool('browser_watch', { targetId, frameId: frame.frameId, css: 'li.msg', count: true, intervalMs: 60000 })).structuredContent
             assert.match(r.condition, /in frame /)
             assert.equal(r.events[0]?.type, 'initial', JSON.stringify(r))
             assert.equal(r.events[0].count, 1)
             reply(1)
             const replied = performance.now()
-            r = (await tool('browser.watch', { watchId: r.watchId, cursor: r.cursor, waitMs: 20000 })).structuredContent
+            r = (await tool('browser_watch', { watchId: r.watchId, cursor: r.cursor, waitMs: 20000 })).structuredContent
             assert.deepEqual(r.events.map((e) => [e.type, e.count, e.added]), [['count', 2, ['Agent: first reply']]], JSON.stringify(r))
             assert.ok(performance.now() - replied < 1000, `the reply in the frame was reported after ${Math.round(performance.now() - replied)} ms`)
-            await tool('browser.watch', { watchId: r.watchId, stop: true })
-            r = (await tool('browser.watch', { targetId, frameId: frame.frameId, text: 'renewal done', intervalMs: 60000 })).structuredContent
+            await tool('browser_watch', { watchId: r.watchId, stop: true })
+            r = (await tool('browser_watch', { targetId, frameId: frame.frameId, text: 'renewal done', intervalMs: 60000 })).structuredContent
             reply(2)
-            while (r.active) r = (await tool('browser.watch', { watchId: r.watchId, cursor: r.cursor, waitMs: 20000 })).structuredContent
+            while (r.active) r = (await tool('browser_watch', { watchId: r.watchId, cursor: r.cursor, waitMs: 20000 })).structuredContent
             assert.equal(r.reason, 'met', JSON.stringify(r))
           } else if (entry === 'mcp ref') {
-            const tree = text(await tool('browser.observe', { targetId }))
+            const tree = text(await tool('browser_observe', { targetId }))
             const list = refFor(tree, 'list', 'Messages')
-            let r = (await tool('browser.watch', { targetId, refId: list, text: 'renewal done', intervalMs: 60000 })).structuredContent
+            let r = (await tool('browser_watch', { targetId, refId: list, text: 'renewal done', intervalMs: 60000 })).structuredContent
             reply(1)
             reply(2)
-            while (r.active) r = (await tool('browser.watch', { watchId: r.watchId, cursor: r.cursor, waitMs: 20000 })).structuredContent
+            while (r.active) r = (await tool('browser_watch', { watchId: r.watchId, cursor: r.cursor, waitMs: 20000 })).structuredContent
             assert.equal(r.reason, 'met', JSON.stringify(r))
             assert.match(r.events.find((e) => e.type === 'met')?.value ?? '', /renewal Done/)
           } else {
@@ -2590,7 +2590,7 @@ try {
             run = await cli(null, ['--id', watchId, '--cursor', String(seq), '--once'])
             assert.equal(run.code, 3, run.err)
             assert.deepEqual(run.lines.map((e) => [e.seq, e.added]), [[seq + 1, ['Agent: renewal Done']]])
-            await tool('browser.watch', { watchId, stop: true })
+            await tool('browser_watch', { watchId, stop: true })
           }
           timings[`iframe/${entry}`] = Math.round(performance.now() - started)
         } catch (error) {
@@ -2605,13 +2605,13 @@ try {
     return timings
   })
   check('G: observe rereads once when the document changes mid-read', async () => {
-    const opened = (await tool('browser.open', { url: `${rootUrl}/g-churn`, observe: false })).structuredContent
+    const opened = (await tool('browser_open', { url: `${rootUrl}/g-churn`, observe: false })).structuredContent
     const targetId = opened.targetId
     // Cleared in finally too: a failed assertion must not leave the loop calling
     // tools forever, which keeps the harness process alive after the suite ends.
     let pinging = true
     try {
-      await tool('browser.act', { targetId, steps: [{ type: 'evaluate', code: `(()=>{document.querySelector('#f').src=${JSON.stringify(crossUrl + '/g-held-frame')};return 1})()` }] })
+      await tool('browser_act', { targetId, steps: [{ type: 'evaluate', code: `(()=>{document.querySelector('#f').src=${JSON.stringify(crossUrl + '/g-held-frame')};return 1})()` }] })
       await waitUntil(() => heldFrame, 'held iframe navigation')
       const started = performance.now()
       const pingLats = []
@@ -2625,13 +2625,13 @@ try {
       })()
       // The iframe's new document commits inside this read: see /g-churn.
       churnGate = {}
-      const first = text(await tool('browser.observe', { targetId, maxChars: 2000 }))
+      const first = text(await tool('browser_observe', { targetId, maxChars: 2000 }))
       const elapsed = Math.round(performance.now() - started)
       assert.ok(churnGate.committed, 'observe no longer sizes the main frame through the page world; move the /g-churn gate to a call it still makes')
       assert.equal(first.split('\n')[0], 'document changed during observe; reread', `${elapsed}ms: ${first.slice(0, 200)}`)
       assert.equal(first.split('\n')[1], 'Frames: 2')
       assert.ok(first.length <= 2000)
-      const again = text(await tool('browser.observe', { targetId, maxChars: 2000 }))
+      const again = text(await tool('browser_observe', { targetId, maxChars: 2000 }))
       pinging = false
       await pingLoop
       assert.match(again, /^Frames: 2\n/)
@@ -2646,12 +2646,12 @@ try {
       assert.match(again, /heading "Trailing"/)
       assert.match(again, /contentinfo ""/)
       const trailingRef = refFor(again, 'region', 'Trailing')
-      const scoped = text(await tool('browser.observe', { targetId, refId: trailingRef, maxChars: 2000 }))
+      const scoped = text(await tool('browser_observe', { targetId, refId: trailingRef, maxChars: 2000 }))
       assert.match(scoped, /TRAILING_OK/)
       const cursor = Number(/continue with cursor=(\d+)/.exec(again)?.[1])
       assert.ok(cursor > 0, `expected cursor in footer:\n${again}`)
       const lastRow = Number([...again.matchAll(/"Row (\d+)"/g)].pop()?.[1])
-      const next = text(await tool('browser.observe', { targetId, maxChars: 2000, cursor }))
+      const next = text(await tool('browser_observe', { targetId, maxChars: 2000, cursor }))
       assert.ok(next.includes(`"Row ${lastRow + 1}"`), `cursor=${cursor} missed Row ${lastRow + 1}:\n${next.slice(0, 400)}`)
       assert.ok(!next.includes(`"Row ${lastRow}"`), `cursor=${cursor} repeated Row ${lastRow}`)
     } finally {
@@ -2660,7 +2660,7 @@ try {
       heldFrame = undefined
       if (churnGate?.res && !churnGate.committed) churnGate.res.end('')
       churnGate = undefined
-      await tool('browser.close', { targetId })
+      await tool('browser_close', { targetId })
     }
   })
   check('navigation correction: redirects and same-document readiness', async () => {
@@ -2692,7 +2692,7 @@ try {
   })
 
   check('batch flow evaluates only after the intended document is ready', async () => {
-    const batch = JSON.parse(text(await tool('browser.batch.flow', {
+    const batch = JSON.parse(text(await tool('browser_batch_flow', {
       urls: [`${rootUrl}/blank`, `${rootUrl}/scroll`], concurrency: 2,
       steps: [{ type: 'evaluate', code: 'document.title' }],
     })))

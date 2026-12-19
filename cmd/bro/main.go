@@ -41,7 +41,7 @@ Usage:
   bro call TOOL [JSON] [--json] [--port N]
                                          call a tool on the local server
   bro watch JSON | --id WATCHID [--cursor N] [--once] [--port N]
-                                         stream a browser.watch as JSON lines;
+                                         stream a browser_watch as JSON lines;
                                          exit 0 when met, 1 on another end,
                                          3 after one change with --once
   bro mcp [--port N]                     serve MCP over stdio, relayed to

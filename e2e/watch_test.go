@@ -222,7 +222,7 @@ func TestWatchContractMatrix(t *testing.T) {
 			c := s.client(t)
 			target := openBlank(t, c, ext)
 			p := probeWith(t, ext, shape.steps)
-			start := c.Call("browser.watch", j(`{"targetId":%q,"intervalMs":250,%s}`, target, shape.start))
+			start := c.Call("browser_watch", j(`{"targetId":%q,"intervalMs":250,%s}`, target, shape.start))
 			if start.IsError {
 				t.Fatalf("start failed: %s", start.Text)
 			}
@@ -231,7 +231,7 @@ func TestWatchContractMatrix(t *testing.T) {
 			cursor := start.Get("cursor")
 			result := start
 			for result.Get("active") == true {
-				result = c.Call("browser.watch", j(`{"watchId":%q,"cursor":%v,"waitMs":10000}`, id, cursor))
+				result = c.Call("browser_watch", j(`{"watchId":%q,"cursor":%v,"waitMs":10000}`, id, cursor))
 				if result.IsError {
 					t.Fatalf("read failed: %s", result.Text)
 				}
@@ -280,7 +280,7 @@ func TestWatchContractMatrix(t *testing.T) {
 			target := openBlank(t, c, ext)
 			p := probeWith(t, ext, shape.steps)
 			started := time.Now()
-			r := c.Call("browser.act", j(`{"targetId":%q,"steps":[{"type":"wait","text":"Done","timeoutMs":3000}]}`, target))
+			r := c.Call("browser_act", j(`{"targetId":%q,"steps":[{"type":"wait","text":"Done","timeoutMs":3000}]}`, target))
 			switch shape.wait {
 			case "met":
 				equalJSON(t, r.Get("results", 0, "met"), `true`)
@@ -404,7 +404,7 @@ func TestWatchLifecycle(t *testing.T) {
 
 	// A streaming condition reports a baseline, then each change; a target
 	// defaults to the session's last one.
-	start := c.Call("browser.watch", j(`{"css":"li.msg","count":true,"intervalMs":250,"waitMs":5000}`))
+	start := c.Call("browser_watch", j(`{"css":"li.msg","count":true,"intervalMs":250,"waitMs":5000}`))
 	if start.IsError {
 		t.Fatalf("start failed: %s", start.Text)
 	}
@@ -414,7 +414,7 @@ func TestWatchLifecycle(t *testing.T) {
 	equalJSON(t, start.Get("events", 0, "count"), `1`)
 	equalJSON(t, start.Get("tab", "state"), `"live"`)
 	id := start.Str("watchId")
-	r := c.Call("browser.watch", j(`{"watchId":%q,"cursor":1,"waitMs":5000}`, id))
+	r := c.Call("browser_watch", j(`{"watchId":%q,"cursor":1,"waitMs":5000}`, id))
 	equalJSON(t, r.Get("events", 0, "type"), `"count"`)
 	equalJSON(t, r.Get("events", 0, "count"), `2`)
 	equalJSON(t, r.Get("events", 0, "previous"), `"1"`)
@@ -425,17 +425,17 @@ func TestWatchLifecycle(t *testing.T) {
 
 	// No change: the read waits out waitMs and still reports liveness.
 	began := time.Now()
-	r = c.Call("browser.watch", j(`{"watchId":%q,"cursor":2,"waitMs":600}`, id))
+	r = c.Call("browser_watch", j(`{"watchId":%q,"cursor":2,"waitMs":600}`, id))
 	if waited := time.Since(began); waited < 600*time.Millisecond {
 		t.Fatalf("read returned after %v with no event", waited)
 	}
 	equalJSON(t, r.Get("events"), `[]`)
 	equalJSON(t, r.Get("active"), `true`)
 
-	equalJSON(t, c.Call("browser.watch", j(`{"list":true}`)).Get("watches", 0, "watchId"), fmt.Sprintf("%q", id))
+	equalJSON(t, c.Call("browser_watch", j(`{"list":true}`)).Get("watches", 0, "watchId"), fmt.Sprintf("%q", id))
 
 	// Stop ends it with a reason and removes the page latch.
-	r = c.Call("browser.watch", j(`{"watchId":%q,"cursor":2,"stop":true}`, id))
+	r = c.Call("browser_watch", j(`{"watchId":%q,"cursor":2,"stop":true}`, id))
 	equalJSON(t, r.Get("active"), `false`)
 	equalJSON(t, r.Get("reason"), `"stopped"`)
 	equalJSON(t, r.Get("events", 0, "type"), `"end"`)
@@ -448,7 +448,7 @@ func TestWatchLifecycle(t *testing.T) {
 
 	// A watch the server no longer has (bro restarted) is a tool error, and
 	// the CLI turns it into a final end line.
-	isErrorWith(t, c.Call("browser.watch", j(`{"watchId":"wdeadbeef"}`)), "unknown watchId wdeadbeef: bro restarted")
+	isErrorWith(t, c.Call("browser_watch", j(`{"watchId":"wdeadbeef"}`)), "unknown watchId wdeadbeef: bro restarted")
 	lines, code := s.runWatchCLI(t, "--id", "wdeadbeef")
 	equalJSON(t, lines[len(lines)-1]["reason"], `"gone"`)
 	if code != 1 {
@@ -473,7 +473,7 @@ func TestWatchLifecycle(t *testing.T) {
 		{`{"refId":"r1","frameId":"F","text":"x"}`, "a ref names its own frame"},
 		{`{"frameId":" ","text":"x"}`, "frameId must be nonempty"},
 	} {
-		isErrorWith(t, c.Call("browser.watch", json.RawMessage(tc.args)), tc.message)
+		isErrorWith(t, c.Call("browser_watch", json.RawMessage(tc.args)), tc.message)
 	}
 }
 
@@ -484,13 +484,13 @@ func TestWatchStartFailsOnAPageError(t *testing.T) {
 	ext := s.connectExt(t, "a")
 	c := s.client(t)
 	target := openBlank(t, c, ext)
-	p := c.Start("browser.watch", j(`{"targetId":%q,"css":"a[","text":"x"}`, target))
+	p := c.Start("browser_watch", j(`{"targetId":%q,"css":"a[","text":"x"}`, target))
 	ext.ReplyError(ext.NextTool("watch_probe"), "Error: Failed to execute 'querySelectorAll' on 'Document': 'a[' is not a valid selector.")
 	stop := ext.NextTool("watch_probe")
 	equalJSON(t, stop.Args["op"], `"stop"`)
 	ext.Reply(stop, `{"tab":"live"}`)
 	isErrorWith(t, p.Wait(), "is not a valid selector")
-	equalJSON(t, c.Call("browser.watch", j(`{"list":true}`)).Get("watches"), `[]`)
+	equalJSON(t, c.Call("browser_watch", j(`{"list":true}`)).Get("watches"), `[]`)
 }
 
 // A service worker restart reconnects the same browser on a new connection:
@@ -501,17 +501,17 @@ func TestWatchFollowsAReconnectedBrowser(t *testing.T) {
 	c := s.client(t)
 	target := openBlank(t, c, a)
 	probeWith(t, a, []probeStep{{reply: live("https://a.test", rec(false, ""))}})
-	start := c.Call("browser.watch", j(`{"targetId":%q,"text":"Done","intervalMs":250}`, target))
+	start := c.Call("browser_watch", j(`{"targetId":%q,"text":"Done","intervalMs":250}`, target))
 	id := start.Str("watchId")
 	a.Close()
-	r := c.Call("browser.watch", j(`{"watchId":%q,"waitMs":5000}`, id))
+	r := c.Call("browser_watch", j(`{"watchId":%q,"waitMs":5000}`, id))
 	equalJSON(t, r.Get("events", 0, "type"), `"tab"`)
 	equalJSON(t, r.Get("events", 0, "state"), `"disconnected"`)
 	equalJSON(t, r.Get("active"), `true`)
 
 	b := s.connectExt(t, "a")
 	probeWith(t, b, []probeStep{{reply: live("https://a.test", rec(true, "Done"))}})
-	r = c.Call("browser.watch", j(`{"watchId":%q,"cursor":1,"waitMs":5000}`, id))
+	r = c.Call("browser_watch", j(`{"watchId":%q,"cursor":1,"waitMs":5000}`, id))
 	checkEvents(t, append([]map[string]any{{"type": "tab", "state": "disconnected", "seq": 1.0}}, eventsOf(r.Structured)...), []string{"tab:disconnected", "tab:live", "met", "end"})
 }
 
@@ -569,11 +569,11 @@ func TestWatchCLIOnceResumesFromItsCursor(t *testing.T) {
 	checkEvents(t, lines, []string{"initial", "count"})
 	equalJSON(t, lines[1]["added"], `["first reply"]`)
 	id, _ := lines[1]["watchId"].(string)
-	equalJSON(t, c.Call("browser.watch", j(`{"watchId":%q,"waitMs":0}`, id)).Get("active"), `true`)
+	equalJSON(t, c.Call("browser_watch", j(`{"watchId":%q,"waitMs":0}`, id)).Get("active"), `true`)
 
 	// The second message arrives while no CLI runs.
 	close(gate)
-	r := c.Call("browser.watch", j(`{"watchId":%q,"cursor":2,"waitMs":5000}`, id))
+	r := c.Call("browser_watch", j(`{"watchId":%q,"cursor":2,"waitMs":5000}`, id))
 	equalJSON(t, r.Get("events", 0, "type"), `"count"`)
 
 	lines, code = s.runWatchCLI(t, "--id", id, "--cursor", "2", "--once")
@@ -721,7 +721,7 @@ func TestWatchPushContract(t *testing.T) {
 			c := s.client(t)
 			target := openBlank(t, c, ext)
 			p := probeWith(t, ext, shape.steps)
-			start := c.Call("browser.watch", j(`{"targetId":%q,"intervalMs":60000,%s}`, target, shape.start))
+			start := c.Call("browser_watch", j(`{"targetId":%q,"intervalMs":60000,%s}`, target, shape.start))
 			if start.IsError {
 				t.Fatalf("start failed: %s", start.Text)
 			}
@@ -729,7 +729,7 @@ func TestWatchPushContract(t *testing.T) {
 			events := eventsOf(start.Structured)
 			result := start
 			for result.Get("active") == true {
-				result = c.Call("browser.watch", j(`{"watchId":%q,"cursor":%v,"waitMs":10000}`, start.Str("watchId"), result.Get("cursor")))
+				result = c.Call("browser_watch", j(`{"watchId":%q,"cursor":%v,"waitMs":10000}`, start.Str("watchId"), result.Get("cursor")))
 				events = append(events, eventsOf(result.Structured)...)
 			}
 			check(t, events, result.Get("reason"), pushed)
@@ -760,7 +760,7 @@ func TestWatchPushContract(t *testing.T) {
 			c := s.client(t)
 			target := openBlank(t, c, ext)
 			p := probeWith(t, ext, shape.steps)
-			call := c.Start("browser.act", j(`{"targetId":%q,"steps":[{"type":"wait","text":"Done","timeoutMs":10000}]}`, target))
+			call := c.Start("browser_act", j(`{"targetId":%q,"steps":[{"type":"wait","text":"Done","timeoutMs":10000}]}`, target))
 			pushed := pushAll(t, ext, p, shape.pushes)
 			r := call.Wait()
 			if took := time.Since(pushed); took > within {
@@ -787,7 +787,7 @@ func TestWatchPushDuringFirstProbe(t *testing.T) {
 	c := s.client(t)
 	target := openBlank(t, c, ext)
 	p := probeWith(t, ext, []probeStep{{reply: live("https://a.test", rec(false, "")), delay: 300 * time.Millisecond}})
-	call := c.Start("browser.watch", j(`{"targetId":%q,"intervalMs":60000,"text":"Done","waitMs":5000}`, target))
+	call := c.Start("browser_watch", j(`{"targetId":%q,"intervalMs":60000,"text":"Done","waitMs":5000}`, target))
 	pushed := pushAll(t, ext, p, []pushStep{{result: live("https://a.test", rec(true, "Status Done"))}})
 	r := call.Wait()
 	if r.IsError {

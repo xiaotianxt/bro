@@ -117,9 +117,9 @@ try {
   const status = (await tool('extensions_status')).json()
   const target = status.extensions.find(e => e.name === 'Boundary fixture')
   assert.ok(target)
-  const opened = (await tool('browser.open', { url, active: false, observe: false })).structured
+  const opened = (await tool('browser_open', { url, active: false, observe: false })).structured
   const tabId = opened.tabId
-  const act = (...steps) => tool('browser.act', { targetId: opened.targetId, steps })
+  const act = (...steps) => tool('browser_act', { targetId: opened.targetId, steps })
   // The fixture's iframe would reject attach; bro removes it from the page.
   assert.match((await act({ type: 'evaluate', code: 'location.origin' })).text, new RegExp(`evaluated: "?${url}`))
   assert.equal((await tool('extensions_status')).json().pause, null, 'frame removal must not pause anything')
@@ -143,7 +143,7 @@ try {
   console.log('PASS alarm restores extension and clears journal')
   await wait(async () => (await evaluate(optionsSession, 'document.getElementById("pause-status").textContent')).includes('No extensions paused'), 'settings recovery state')
   console.log('PASS settings reflects recovery')
-  await tool('browser.close', { targetId: opened.targetId })
+  await tool('browser_close', { targetId: opened.targetId })
 } catch (error) {
   console.error('Test failed:', error instanceof Error ? error.message : String(error))
   process.exitCode = 1

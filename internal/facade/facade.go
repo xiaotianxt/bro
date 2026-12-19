@@ -5,7 +5,7 @@
 // Ownership: a tab bro opens is registered before its first use and is closed
 // on the connection it was opened on, never on a replacement connection that
 // may reuse the tab id. Failed cleanup keeps the target registered so an
-// explicit browser.close can retry. Request cancellation stops new dispatches;
+// explicit browser_close can retry. Request cancellation stops new dispatches;
 // already-dispatched effects are not undone, and required cleanup ignores it.
 package facade
 
@@ -90,7 +90,7 @@ type unknownSessionError struct{ id string }
 
 func (e unknownSessionError) Error() string {
 	if _, err := strconv.ParseInt(e.id, 10, 64); err == nil {
-		return fmt.Sprintf("unknown flow session: %s; that looks like a tabId, and targetIds come from browser.open or browser.attach: call browser.attach {tabId: %s}", e.id, e.id)
+		return fmt.Sprintf("unknown flow session: %s; that looks like a tabId, and targetIds come from browser_open or browser_attach: call browser_attach {tabId: %s}", e.id, e.id)
 	}
 	return "unknown flow session: " + e.id
 }

@@ -1,5 +1,5 @@
 {
-  "browser.act": {
+  "browser_act": {
     "_meta": {
       "bro/capability": "interaction",
       "bro/default": true
@@ -10,7 +10,7 @@
       "properties": {
         "close": {
           "default": false,
-          "description": "Close the target once this call succeeds, instead of a separate browser.close.",
+          "description": "Close the target once this call succeeds, instead of a separate browser_close.",
           "type": "boolean"
         },
         "steps": {
@@ -418,7 +418,7 @@
           "type": "array"
         },
         "targetId": {
-          "description": "From browser.open. Defaults to the target this session last opened or used.",
+          "description": "From browser_open. Defaults to the target this session last opened or used.",
           "minLength": 1,
           "type": "string"
         }
@@ -428,14 +428,14 @@
       ],
       "type": "object"
     },
-    "name": "browser.act"
+    "name": "browser_act"
   },
-  "browser.attach": {
+  "browser_attach": {
     "_meta": {
       "bro/capability": "interaction",
       "bro/default": true
     },
-    "description": "Make a tab that is already open (the user's, or one a page opened) a target, by tabId from tabs_context, and return its targetId with the first observation, like browser.open. Then observe/act/click/fill/press work on it. bro never closes an attached tab: close:true or browser.close releases the target and leaves the tab open.",
+    "description": "Make a tab that is already open (the user's, or one a page opened) a target, by tabId from tabs_context, and return its targetId with the first observation, like browser_open. Then observe/act/click/fill/press work on it. bro never closes an attached tab: close:true or browser_close releases the target and leaves the tab open.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -510,14 +510,14 @@
       ],
       "type": "object"
     },
-    "name": "browser.attach"
+    "name": "browser_attach"
   },
-  "browser.batch.extract": {
+  "browser_batch_extract": {
     "_meta": {
       "bro/capability": "internal",
       "bro/default": true
     },
-    "description": "Read several URLs in parallel, each as browser.extract does (visible text, 8000 chars per page by default). Links and a11y fallback are opt-in. Defaults: concurrency 6.",
+    "description": "Read several URLs in parallel, each as browser_extract does (visible text, 8000 chars per page by default). Links and a11y fallback are opt-in. Defaults: concurrency 6.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -602,9 +602,9 @@
       },
       "type": "object"
     },
-    "name": "browser.batch.extract"
+    "name": "browser_batch_extract"
   },
-  "browser.batch.flow": {
+  "browser_batch_flow": {
     "_meta": {
       "bro/capability": "internal",
       "bro/default": true
@@ -711,7 +711,7 @@
                 "type": "integer"
               },
               "type": {
-                "description": "Required fields: navigate=url, evaluate=code, click=css, fill/select=css+value, wait=ms; read_text has none. Same names as browser.act.",
+                "description": "Required fields: navigate=url, evaluate=code, click=css, fill/select=css+value, wait=ms; read_text has none. Same names as browser_act.",
                 "enum": [
                   "navigate",
                   "evaluate",
@@ -762,9 +762,9 @@
       ],
       "type": "object"
     },
-    "name": "browser.batch.flow"
+    "name": "browser_batch_flow"
   },
-  "browser.click": {
+  "browser_click": {
     "_meta": {
       "bro/capability": "interaction",
       "bro/default": true
@@ -775,7 +775,7 @@
       "properties": {
         "close": {
           "default": false,
-          "description": "Close the target once this call succeeds, instead of a separate browser.close.",
+          "description": "Close the target once this call succeeds, instead of a separate browser_close.",
           "type": "boolean"
         },
         "name": {
@@ -794,16 +794,16 @@
           "type": "string"
         },
         "targetId": {
-          "description": "From browser.open. Defaults to the target this session last opened or used.",
+          "description": "From browser_open. Defaults to the target this session last opened or used.",
           "minLength": 1,
           "type": "string"
         }
       },
       "type": "object"
     },
-    "name": "browser.click"
+    "name": "browser_click"
   },
-  "browser.close": {
+  "browser_close": {
     "_meta": {
       "bro/capability": "interaction",
       "bro/default": true
@@ -813,16 +813,16 @@
       "additionalProperties": false,
       "properties": {
         "targetId": {
-          "description": "From browser.open. Defaults to the target this session last opened or used.",
+          "description": "From browser_open. Defaults to the target this session last opened or used.",
           "minLength": 1,
           "type": "string"
         }
       },
       "type": "object"
     },
-    "name": "browser.close"
+    "name": "browser_close"
   },
-  "browser.console.capture": {
+  "browser_console_capture": {
     "_meta": {
       "bro/capability": "console",
       "bro/default": false
@@ -873,9 +873,9 @@
       ],
       "type": "object"
     },
-    "name": "browser.console.capture"
+    "name": "browser_console_capture"
   },
-  "browser.extract": {
+  "browser_extract": {
     "_meta": {
       "bro/capability": "internal",
       "bro/default": true
@@ -941,9 +941,9 @@
       },
       "type": "object"
     },
-    "name": "browser.extract"
+    "name": "browser_extract"
   },
-  "browser.fill": {
+  "browser_fill": {
     "_meta": {
       "bro/capability": "interaction",
       "bro/default": true
@@ -954,7 +954,7 @@
       "properties": {
         "close": {
           "default": false,
-          "description": "Close the target once this call succeeds, instead of a separate browser.close.",
+          "description": "Close the target once this call succeeds, instead of a separate browser_close.",
           "type": "boolean"
         },
         "name": {
@@ -973,7 +973,7 @@
           "type": "string"
         },
         "targetId": {
-          "description": "From browser.open. Defaults to the target this session last opened or used.",
+          "description": "From browser_open. Defaults to the target this session last opened or used.",
           "minLength": 1,
           "type": "string"
         },
@@ -987,9 +987,9 @@
       ],
       "type": "object"
     },
-    "name": "browser.fill"
+    "name": "browser_fill"
   },
-  "browser.network.capture": {
+  "browser_network_capture": {
     "_meta": {
       "bro/capability": "network",
       "bro/default": false
@@ -1067,9 +1067,9 @@
       ],
       "type": "object"
     },
-    "name": "browser.network.capture"
+    "name": "browser_network_capture"
   },
-  "browser.observe": {
+  "browser_observe": {
     "_meta": {
       "bro/capability": "interaction",
       "bro/default": true
@@ -1080,7 +1080,7 @@
       "properties": {
         "close": {
           "default": false,
-          "description": "Close the target once this call succeeds, instead of a separate browser.close.",
+          "description": "Close the target once this call succeeds, instead of a separate browser_close.",
           "type": "boolean"
         },
         "compact": {
@@ -1128,21 +1128,21 @@
           "type": "string"
         },
         "targetId": {
-          "description": "From browser.open. Defaults to the target this session last opened or used.",
+          "description": "From browser_open. Defaults to the target this session last opened or used.",
           "minLength": 1,
           "type": "string"
         }
       },
       "type": "object"
     },
-    "name": "browser.observe"
+    "name": "browser_observe"
   },
-  "browser.open": {
+  "browser_open": {
     "_meta": {
       "bro/capability": "interaction",
       "bro/default": true
     },
-    "description": "Open one URL in an owned background tab for interaction and return its targetId with the first observation (a11y refs by default; observe takes browser.observe's options, e.g. {mode:\"text\"}), so act next without observing. observe:false returns as soon as loading starts. Close it with close:true on its last observe/act/click/fill/press.",
+    "description": "Open one URL in an owned background tab for interaction and return its targetId with the first observation (a11y refs by default; observe takes browser_observe's options, e.g. {mode:\"text\"}), so act next without observing. observe:false returns as soon as loading starts. Close it with close:true on its last observe/act/click/fill/press.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -1231,9 +1231,9 @@
       ],
       "type": "object"
     },
-    "name": "browser.open"
+    "name": "browser_open"
   },
-  "browser.press": {
+  "browser_press": {
     "_meta": {
       "bro/capability": "interaction",
       "bro/default": true
@@ -1244,7 +1244,7 @@
       "properties": {
         "close": {
           "default": false,
-          "description": "Close the target once this call succeeds, instead of a separate browser.close.",
+          "description": "Close the target once this call succeeds, instead of a separate browser_close.",
           "type": "boolean"
         },
         "key": {
@@ -1268,7 +1268,7 @@
           "type": "string"
         },
         "targetId": {
-          "description": "From browser.open. Defaults to the target this session last opened or used.",
+          "description": "From browser_open. Defaults to the target this session last opened or used.",
           "minLength": 1,
           "type": "string"
         }
@@ -1278,9 +1278,9 @@
       ],
       "type": "object"
     },
-    "name": "browser.press"
+    "name": "browser_press"
   },
-  "browser.watch": {
+  "browser_watch": {
     "_meta": {
       "bro/capability": "interaction",
       "bro/default": true
@@ -1311,7 +1311,7 @@
           "type": "integer"
         },
         "frameId": {
-          "description": "Start: watch inside this frame (a frame ID from browser.observe), e.g. a support chat in a cross-site iframe. A ref already names its frame.",
+          "description": "Start: watch inside this frame (a frame ID from browser_observe), e.g. a support chat in a cross-site iframe. A ref already names its frame.",
           "minLength": 1,
           "type": "string"
         },
@@ -1369,7 +1369,7 @@
           "type": "boolean"
         },
         "targetId": {
-          "description": "Start: from browser.open or browser.attach. Defaults to the target this session last opened or used.",
+          "description": "Start: from browser_open or browser_attach. Defaults to the target this session last opened or used.",
           "minLength": 1,
           "type": "string"
         },
@@ -1397,7 +1397,7 @@
       },
       "type": "object"
     },
-    "name": "browser.watch"
+    "name": "browser_watch"
   },
   "browsers_context": {
     "_meta": {
@@ -1470,7 +1470,7 @@
           "type": "integer"
         },
         "refId": {
-          "description": "Ref from browser.observe; targets click, hover and scroll actions instead of coordinate.",
+          "description": "Ref from browser_observe; targets click, hover and scroll actions instead of coordinate.",
           "minLength": 1,
           "type": "string"
         },

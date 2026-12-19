@@ -19,7 +19,7 @@ func TestBatchFlowRecordsOwnershipBeforeReadinessAndNeverEvaluatesOnFailure(t *t
 		if timeout {
 			timeoutMs = 100
 		}
-		p := c.Start("browser.batch.flow", j(`{"urls":["https://slow.test"],"steps":[{"type":"eval","code":"document.URL"}],"timeoutMs":%d}`, timeoutMs))
+		p := c.Start("browser_batch_flow", j(`{"urls":["https://slow.test"],"steps":[{"type":"eval","code":"document.URL"}],"timeoutMs":%d}`, timeoutMs))
 		create := ext.NextTool("tabs_create")
 		equalJSON(t, create.Args["url"], `"about:blank"`)
 		ext.Reply(create, "Created tab: 42")
@@ -44,7 +44,7 @@ func TestBatchAcquisitionTimeoutReclaimsTheLateTab(t *testing.T) {
 	s := startServer(t)
 	ext := s.connectExt(t, "a")
 	c := s.client(t)
-	p := c.Start("browser.batch.flow", j(`{"urls":["https://slow.invalid"],"timeoutMs":10,"steps":[{"type":"eval","code":"mustNotRun()"}]}`))
+	p := c.Start("browser_batch_flow", j(`{"urls":["https://slow.invalid"],"timeoutMs":10,"steps":[{"type":"eval","code":"mustNotRun()"}]}`))
 	create := ext.NextTool("tabs_create")
 	equalJSON(t, p.Wait().Get("results", 0, "status"), `"failed"`)
 	ext.Reply(create, "Created tab: 42")
@@ -58,7 +58,7 @@ func TestLateAllocationCleanupNeverClosesAReplacementConnectionsTab(t *testing.T
 	s := startServer(t)
 	first := s.connectExt(t, "a")
 	c := s.client(t)
-	p := c.Start("browser.batch.flow", j(`{"urls":["https://slow.invalid"],"timeoutMs":10,"steps":[{"type":"eval","code":"mustNotRun()"}]}`))
+	p := c.Start("browser_batch_flow", j(`{"urls":["https://slow.invalid"],"timeoutMs":10,"steps":[{"type":"eval","code":"mustNotRun()"}]}`))
 	create := first.NextTool("tabs_create")
 	p.Wait()
 	replacement := s.connectExt(t, "a")
@@ -71,7 +71,7 @@ func TestCancelledOpenCleansTheLateAllocation(t *testing.T) {
 	s := startServer(t)
 	ext := s.connectExt(t, "a")
 	c := s.client(t)
-	p := c.Start("browser.open", j(`{"url":"https://test.invalid","observe":false}`))
+	p := c.Start("browser_open", j(`{"url":"https://test.invalid","observe":false}`))
 	create := ext.NextTool("tabs_create")
 	p.Cancel()
 	// Reply only once the server has seen the cancellation; before that the
@@ -83,7 +83,7 @@ func TestCancelledOpenCleansTheLateAllocation(t *testing.T) {
 	ext.Reply(close, "closed")
 	ext.Quiet()
 	// The cancelled open never became this session's default target.
-	isErrorWith(t, c.Call("browser.observe", j(`{}`)), "targetId is required")
+	isErrorWith(t, c.Call("browser_observe", j(`{}`)), "targetId is required")
 }
 
 var cleanupTarget = regexp.MustCompile(`targetId (\S+?):`)
@@ -92,7 +92,7 @@ func TestFailedBatchCleanupRetainsTheTargetForExplicitRetry(t *testing.T) {
 	s := startServer(t)
 	ext := s.connectExt(t, "a")
 	c := s.client(t)
-	p := c.Start("browser.batch.flow", j(`{"urls":["https://test.invalid"],"steps":[{"type":"eval","code":"document.URL"}]}`))
+	p := c.Start("browser_batch_flow", j(`{"urls":["https://test.invalid"],"steps":[{"type":"eval","code":"document.URL"}]}`))
 	ext.Reply(ext.NextTool("tabs_create"), "Created tab: 42")
 	ext.Reply(ext.NextTool("navigate"), "ready")
 	ext.Reply(ext.NextTool("javascript_tool"), "evaluated")
@@ -106,7 +106,7 @@ func TestFailedBatchCleanupRetainsTheTargetForExplicitRetry(t *testing.T) {
 	// Failed cleanup must not silently retry.
 	ext.Quiet()
 
-	p = c.Start("browser.close", j(`{"targetId":%q}`, match[1]))
+	p = c.Start("browser_close", j(`{"targetId":%q}`, match[1]))
 	ext.Reply(ext.NextTool("tabs_close"), "closed")
 	equalJSON(t, p.Wait().Get("closed"), `true`)
 }
@@ -122,7 +122,7 @@ func TestBatchCleanupOutlivesTheDeadlineWithoutDuplicateClose(t *testing.T) {
 			s := startServer(t)
 			ext := s.connectExt(t, "a")
 			c := s.client(t)
-			p := c.Start("browser.batch.flow", j(`{"urls":["https://test.invalid"],"timeoutMs":300,"steps":[{"type":"eval","code":"document.URL"}]}`))
+			p := c.Start("browser_batch_flow", j(`{"urls":["https://test.invalid"],"timeoutMs":300,"steps":[{"type":"eval","code":"document.URL"}]}`))
 			ext.Reply(ext.NextTool("tabs_create"), "Created tab: 42")
 			ext.Reply(ext.NextTool("navigate"), "ready")
 			ext.Reply(ext.NextTool("javascript_tool"), enoughText)
@@ -169,12 +169,12 @@ func TestBatchCleanupOutlivesTheDeadlineWithoutDuplicateClose(t *testing.T) {
 			}
 			switch outcome {
 			case "replacement":
-				r := c.Call("browser.close", j(`{"targetId":%q}`, target[1]))
+				r := c.Call("browser_close", j(`{"targetId":%q}`, target[1]))
 				equalJSON(t, r.Get("closed"), `false`)
 				equalJSON(t, r.Get("status"), `"failed"`)
 				replacement.Quiet()
 			case "failure":
-				p := c.Start("browser.close", j(`{"targetId":%q}`, target[1]))
+				p := c.Start("browser_close", j(`{"targetId":%q}`, target[1]))
 				retry := ext.NextTool("tabs_close")
 				equalJSON(t, retry.Args["tabId"], `42`)
 				ext.Reply(retry, "closed")
@@ -192,7 +192,7 @@ func TestClosedClientSessionCleansTheLateAllocation(t *testing.T) {
 	s := startServer(t)
 	ext := s.connectExt(t, "a")
 	c := s.client(t)
-	c.Start("browser.open", j(`{"url":"https://test.invalid","observe":false}`))
+	c.Start("browser_open", j(`{"url":"https://test.invalid","observe":false}`))
 	create := ext.NextTool("tabs_create")
 	// The client ends its session mid-call (DELETE /mcp): the in-flight open is
 	// cancelled, so the tab that arrives later is closed instead of left open

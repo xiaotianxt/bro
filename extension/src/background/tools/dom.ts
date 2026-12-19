@@ -634,7 +634,7 @@ registerTool('fill_element', (tabId, args) => refTool('fill_element', tabId, arg
 registerTool('get_element_info', (tabId, args) => refTool('get_element_info', tabId, args))
 registerTool('wait_for_element', waitAX)
 registerTool('act_element', actElement)
-// Internal to browser.act's dialog step: arms an answer for the tab's native
+// Internal to browser_act's dialog step: arms an answer for the tab's native
 // dialogs until the act call disarms it.
 registerTool('dialog_answer', async (tabId, raw) => {
   const args = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {}

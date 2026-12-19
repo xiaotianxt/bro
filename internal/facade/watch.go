@@ -734,7 +734,7 @@ func waitDuration(ms *int64, def time.Duration) (time.Duration, error) {
 	return time.Duration(*ms) * time.Millisecond, nil
 }
 
-// Watch is the browser.watch tool: start, read, stop or list by argument shape.
+// Watch is the browser_watch tool: start, read, stop or list by argument shape.
 func (f *Facade) Watch(ctx context.Context, args map[string]any) (map[string]any, error) {
 	var a watchArgs
 	if err := parseArgs(args, &a); err != nil {
@@ -928,7 +928,7 @@ func (f *Facade) startWatch(ctx context.Context, a watchArgs) (map[string]any, e
 	}
 	f.watches.mu.Unlock()
 	if active >= maxActiveWatches {
-		return nil, invalid("%d watches are active, the most bro runs at once; stop one first (browser.watch list: true)", active)
+		return nil, invalid("%d watches are active, the most bro runs at once; stop one first (browser_watch list: true)", active)
 	}
 	// The watch follows the browser across a service worker restart, which
 	// reconnects the same instance on a new connection; a watch only reads.

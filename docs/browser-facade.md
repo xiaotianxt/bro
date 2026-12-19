@@ -7,36 +7,36 @@ invariants (ownership, reconnect authority, ref retention, cleanup) live in
 
 ## Choosing a tool
 
-- Known URLs, reading only: `browser.extract` (one) or `browser.batch.extract`
+- Known URLs, reading only: `browser_extract` (one) or `browser_batch_extract`
   (several, in parallel).
-- The same interaction on several pages: `browser.batch.flow`.
-- One interactive page: `browser.open` (returns the first observation) →
-  `browser.click` / `browser.fill` / `browser.press` (or `browser.act` for
+- The same interaction on several pages: `browser_batch_flow`.
+- One interactive page: `browser_open` (returns the first observation) →
+  `browser_click` / `browser_fill` / `browser_press` (or `browser_act` for
   several steps at once), with `close: true` on the last call.
-- A page the user already opened: to read it, `browser.extract` without `url`
+- A page the user already opened: to read it, `browser_extract` without `url`
   (the active tab, or `tabId` from `tabs_context`); to act on it,
-  `browser.attach` with that `tabId`.
-- Console or network evidence: `browser.console.capture` /
-  `browser.network.capture`.
+  `browser_attach` with that `tabId`.
+- Console or network evidence: `browser_console_capture` /
+  `browser_network_capture`.
 
 Tool search is for advanced capabilities, not ordinary page work.
 
 ## Interaction: open → observe → click/fill/press → close
 
-`browser.open` takes a `url`, opens an owned background tab, waits (up to
+`browser_open` takes a `url`, opens an owned background tab, waits (up to
 4 s) for the page to load and show text, and returns `targetId` with the
 first observation, so the next call can act on its refs. `observe` takes
-browser.observe's options (`{"mode":"text"}` to read); `observe: false`
+browser_observe's options (`{"mode":"text"}` to read); `observe: false`
 returns as soon as the page starts loading, and the first observe or act then
 waits for it.
 
-`browser.attach` takes the `tabId` of a tab bro did not open (the user's, or
+`browser_attach` takes the `tabId` of a tab bro did not open (the user's, or
 a popup a page opened) and returns a `targetId` and first observation exactly
-as `browser.open` does; `observe` takes the same options. Every target tool
+as `browser_open` does; `observe` takes the same options. Every target tool
 then works on it. bro never closes an attached tab: `close: true` or
-`browser.close` releases the target (`released: true`) and the tab stays open.
+`browser_close` releases the target (`released: true`) and the tab stays open.
 
-`browser.observe` reads the target as compact accessibility text with short
+`browser_observe` reads the target as compact accessibility text with short
 refs such as `kqx12`. Read content with `mode: text`; use a11y only to find
 refs to act on:
 
@@ -59,7 +59,7 @@ observation. A native date/time input is one node (`Date "Expires"`) filled
 with an ISO value such as `2026-12-15`; its month/day/year parts are not
 listed. A text line that repeats its parent's name is omitted.
 
-`browser.act` runs 1–32 ordered steps on `targetId`:
+`browser_act` runs 1–32 ordered steps on `targetId`:
 
 - `navigate` (`url`) — waits for the new document
 - `evaluate` (`code`, optional `frameId`) — awaited JavaScript expression;
@@ -84,7 +84,7 @@ listed. A text line that repeats its parent's name is omitted.
   button, a drop zone, or the file input itself, which observes as a button),
   bro catches the file chooser it opens, so no OS dialog appears. Paths are checked before any step
   runs. `drop: true` drags them onto drop-only zones
-- `observe` — same options as `browser.observe`; default `maxChars` 3000; if
+- `observe` — same options as `browser_observe`; default `maxChars` 3000; if
   its `refId` scope was replaced, it observes the page and says so
 
 All steps validate before any effect; the first failure stops the rest. Each
@@ -140,20 +140,20 @@ Dismiss the overlay (observe `kqx400` for its close control) or use `check` for
 radios/checkboxes. There is no silent fallback to JavaScript clicks; `evaluate`
 is the explicit escape hatch.
 
-`browser.click`, `browser.fill` and `browser.press` run one act step each, with
+`browser_click`, `browser_fill` and `browser_press` run one act step each, with
 the same targets and the same one-line report; they keep a single action as
 small as `{"refId":"kqx12"}`. `targetId` is optional on observe, act and these
 three: it defaults to the target this MCP session last opened or used.
-`browser.close` still names its target.
+`browser_close` still names its target.
 
 `close: true` on observe, act, click, fill or press closes the target once
 that call succeeds (a failed act step keeps it open for a retry), which saves
-a separate `browser.close` turn. `browser.close` closes the owned tab on its
+a separate `browser_close` turn. `browser_close` closes the owned tab on its
 own. Pi closes unfinished targets at session end.
 
 ## Batch Flow
 
-`browser.batch.flow` opens each URL in an owned background tab, runs the same
+`browser_batch_flow` opens each URL in an owned background tab, runs the same
 steps on every tab, and closes them. Steps use act's names: `navigate`,
 `evaluate`, `click`/`fill`/`select` by `css`, `wait` (`ms`), `read_text`, and
 unscoped `observe` (`goto`/`eval` remain accepted aliases). Refs cannot be used
@@ -180,7 +180,7 @@ Options: `urls` instead of `inputs`, `concurrency` (default 6, max 16),
 
 ## Batch Extraction
 
-`browser.batch.extract` opens independent URLs in background tabs, extracts
+`browser_batch_extract` opens independent URLs in background tabs, extracts
 visible text, and closes the tabs.
 
 ```json
@@ -194,7 +194,7 @@ only when links are part of the answer), `maxLinks` (default 20),
 
 ## Single and Current-Tab Extraction
 
-`browser.extract` is the one-page version. With `url` it opens the page in a
+`browser_extract` is the one-page version. With `url` it opens the page in a
 background tab and closes it afterwards; without `url` it reads an existing
 tab in place (`tabId`, else the active tab) and leaves it open. Passing both
 is an error. It returns `status` (`ok`,
@@ -206,14 +206,14 @@ only a short loading placeholder keeps waiting.
 
 ## Console and Network Capture
 
-`browser.console.capture` opens a URL, evaluates one trigger expression and
+`browser_console_capture` opens a URL, evaluates one trigger expression and
 returns the console messages it produced, in one call:
 
 ```json
 { "url": "https://example.com", "code": "document.querySelector('#go').click()" }
 ```
 
-`browser.network.capture` does the same for requests: it evaluates `code`,
+`browser_network_capture` does the same for requests: it evaluates `code`,
 waits for a request matching `urlIncludes`, and returns bounded response
 bodies (`maxBodyChars` is shared by all bodies). Headers and post data are
 opt-in. Both clean up by default; prefer them to the raw monitoring tools,

@@ -73,11 +73,11 @@ func TestStdioBridgeRelaysAndSurvivesAServerRestart(t *testing.T) {
 			t.Fatalf("list tools: %v\n%s", err, stderr.String())
 		}
 		for _, tool := range tools.Tools {
-			if tool.Name == "browser.open" {
+			if tool.Name == "browser_open" {
 				return
 			}
 		}
-		t.Fatalf("browser.open missing from %d tools", len(tools.Tools))
+		t.Fatalf("browser_open missing from %d tools", len(tools.Tools))
 	}
 	listOpen()
 	r, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "browsers_context", Arguments: map[string]any{}})

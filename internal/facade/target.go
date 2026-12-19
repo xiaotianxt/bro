@@ -225,7 +225,7 @@ func (f *Facade) Act(ctx context.Context, args map[string]any) (map[string]any, 
 	return value, nil
 }
 
-// Step is browser.click/fill/press: one act step, so one rendering and one
+// Step is browser_click/fill/press: one act step, so one rendering and one
 // change report for every element action.
 func (f *Facade) Step(ctx context.Context, kind string, args map[string]any) (map[string]any, error) {
 	step := make(map[string]any, len(args)+1)
@@ -338,7 +338,7 @@ func (f *Facade) Close(ctx context.Context, args map[string]any) (map[string]any
 }
 
 // closeAfter implements `close: true` on a target's last call, which saves
-// the model a browser.close turn.
+// the model a browser_close turn.
 func (f *Facade) closeAfter(ctx context.Context, value map[string]any) error {
 	s, _, closeError, err := f.finish(ctx, value["targetId"].(string))
 	if err != nil {

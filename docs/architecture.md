@@ -20,14 +20,14 @@ The Go core (`cmd/bro`, `internal/`) owns product policy:
 - expose MCP Streamable HTTP at `/mcp`
 - maintain connected browser registry and default browser selection
 - route raw browser tools to the extension
-- compose higher-level tools such as `browser.batch.extract`,
-  `browser.batch.flow`, `browser.console.capture`, `browser.network.capture`,
-  and frame-aware `browser.open/attach/observe/act/close`
+- compose higher-level tools such as `browser_batch_extract`,
+  `browser_batch_flow`, `browser_console_capture`, `browser_network_capture`,
+  and frame-aware `browser_open/attach/observe/act/close`
 - publish capability metadata so clients can load coherent dynamic tool packs
 - bound concurrency, cleanup, and response sizes
 
 Packages: `internal/server` (HTTP, `/mcp`, `/ws`, `/health`, `/status`),
-`internal/bridge` (extension WebSocket bridge), `internal/facade` (`browser.*`
+`internal/bridge` (extension WebSocket bridge), `internal/facade` (`browser_*`
 tools), `internal/catalog` (tool list, embedded `tools.json`),
 `internal/credentials` (1Password via `op`), `internal/setup`,
 `internal/settings`, and `internal/ids`. MCP uses

@@ -612,7 +612,7 @@ Update server facade behavior:
 
 Verification:
 
-- existing `browser.batch.extract` speed does not regress materially
+- existing `browser_batch_extract` speed does not regress materially
 - flow sessions get better recovery diagnostics
 
 ### Phase 5: Dynamic Page Quality

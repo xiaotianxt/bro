@@ -21,7 +21,7 @@ emulation fails, bro attempts to detach the debugger and reports the failure;
 it never reports successful cleanup when cleanup failed. Debugger detachment
 also invalidates frame transport state and any monitors on that attachment.
 
-No tool brings a tab to the foreground after it opens; `browser.open` with
+No tool brings a tab to the foreground after it opens; `browser_open` with
 `active:true` selects the new tab. Do not use it as routine preparation, blind
 error recovery, or a reason to replay an uncertain click.
 

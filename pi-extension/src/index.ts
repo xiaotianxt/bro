@@ -6,6 +6,7 @@ import {
   type BroSessionDescriptor,
   type BroToolDetails,
   defaultBroTools,
+  isBroTool,
   mapMcpToolResult,
   prepareBroArguments,
   searchBroCatalog,
@@ -238,10 +239,12 @@ async function cleanupBrowserState(runtime: RuntimeState): Promise<string[]> {
   const failures: string[] = [];
   // Serialize shared tab/group cleanup. Each call has a bounded timeout; report
   // errors rather than silently presenting a failed finalization as success.
+  // Call close by the name this server lists; servers up to 2.4.1 list browser.close.
+  const closeTool = runtime.catalog?.find((tool) => isBroTool(tool.upstream.name, "browser_close"))?.upstream.name ?? "browser_close";
   for (const id of runtime.activeTargets) {
     try {
-      const result = await runtime.client.callTool("browser.close", { targetId: id }, undefined, CLEANUP_TIMEOUT_MS);
-      throwIfMcpToolFailed("browser.close", result);
+      const result = await runtime.client.callTool(closeTool, { targetId: id }, undefined, CLEANUP_TIMEOUT_MS);
+      throwIfMcpToolFailed(closeTool, result);
       runtime.activeTargets.delete(id);
     } catch (error) { failures.push(errorMessage(error)); }
   }
@@ -267,11 +270,11 @@ function trackTargetResult(
   }
   const id = stringProperty(result.structuredContent, "targetId") ?? stringProperty(params, "targetId");
   if (!id) return;
-  if (upstreamName === "browser.open") runtime.activeTargets.add(id);
-  else if (upstreamName === "browser.close") runtime.activeTargets.delete(id);
+  if (isBroTool(upstreamName, "browser_open")) runtime.activeTargets.add(id);
+  else if (isBroTool(upstreamName, "browser_close")) runtime.activeTargets.delete(id);
 }
 
-/** A target call with close:true (or browser.close) reports the target it ended. */
+/** A target call with close:true (or browser_close) reports the target it ended. */
 function closedTarget(content: unknown): string | undefined {
   return isRecord(content) && content.closed === true ? stringProperty(content, "targetId") : undefined;
 }
@@ -288,8 +291,8 @@ function restoreActiveTargets(ctx: PiExtensionContext): RuntimeState["activeTarg
     }
     const id = stringProperty(details.structuredContent, "targetId");
     if (!id) continue;
-    if (details.upstreamTool === "browser.open") active.add(id);
-    if (details.upstreamTool === "browser.close") active.delete(id);
+    if (isBroTool(details.upstreamTool, "browser_open")) active.add(id);
+    if (isBroTool(details.upstreamTool, "browser_close")) active.delete(id);
   }
   return active;
 }

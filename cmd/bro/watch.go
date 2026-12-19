@@ -45,7 +45,7 @@ func (e exitError) Error() string {
 // running in the server, and `--id W --cursor N --once` resumes after event N,
 // so nothing that arrives between two runs is lost.
 //
-// It is a client of the browser.watch tool, so the server owns the watch and
+// It is a client of the browser_watch tool, so the server owns the watch and
 // its limits; the command only follows the cursor.
 func watchCmd(args []string) error {
 	fs := flags("watch")
@@ -83,7 +83,7 @@ func watchCmd(args []string) error {
 
 	out := json.NewEncoder(os.Stdout)
 	call := func(ctx context.Context, arguments map[string]any) (map[string]any, error) {
-		r, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "browser.watch", Arguments: arguments})
+		r, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "browser_watch", Arguments: arguments})
 		if err != nil {
 			return nil, err
 		}
@@ -98,7 +98,7 @@ func watchCmd(args []string) error {
 		}
 		var value map[string]any
 		if err := json.Unmarshal([]byte(text), &value); err != nil {
-			return nil, fmt.Errorf("unreadable browser.watch result: %w", err)
+			return nil, fmt.Errorf("unreadable browser_watch result: %w", err)
 		}
 		return value, nil
 	}
@@ -175,7 +175,7 @@ func watchCmd(args []string) error {
 	}
 }
 
-// toolFailure is a browser.watch result marked isError.
+// toolFailure is a browser_watch result marked isError.
 type toolFailure string
 
 func (t toolFailure) Error() string { return strings.TrimSpace(string(t)) }

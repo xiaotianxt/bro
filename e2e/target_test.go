@@ -15,7 +15,7 @@ const readablePage = "Readable page sentence. Readable page sentence. Readable p
 // so the first use goes straight to the tested call.
 func openBlank(t *testing.T, c *Client, ext *Ext) string {
 	t.Helper()
-	p := c.Start("browser.open", j(`{"url":"about:blank","observe":false}`))
+	p := c.Start("browser_open", j(`{"url":"about:blank","observe":false}`))
 	ext.Reply(ext.NextTool("tabs_create"), "Created tab: 42")
 	r := p.Wait()
 	if r.IsError {
@@ -39,7 +39,7 @@ func TestTargetsStayPinnedAndActsFailFast(t *testing.T) {
 	a := s.connectExt(t, "a")
 	c := s.client(t)
 
-	p := c.Start("browser.open", j(`{"url":"https://start.test","ownerSessionId":"pi-owner","label":"Task","observe":false}`))
+	p := c.Start("browser_open", j(`{"url":"https://start.test","ownerSessionId":"pi-owner","label":"Task","observe":false}`))
 	create := a.NextTool("tabs_create")
 	equalJSON(t, create.Args["sessionId"], `"pi-owner"`)
 	equalJSON(t, create.Args["deferReadiness"], `true`)
@@ -53,13 +53,13 @@ func TestTargetsStayPinnedAndActsFailFast(t *testing.T) {
 	equalJSON(t, s.status(t)["defaultBrowserId"], `"b"`)
 
 	// Every step parses before any effect, including shared observe options.
-	r := c.Call("browser.act", j(`{"targetId":%q,"steps":[{"type":"navigate","url":"https://next.test"},{"type":"observe","mode":"text","refId":"r"}]}`, target))
+	r := c.Call("browser_act", j(`{"targetId":%q,"steps":[{"type":"navigate","url":"https://next.test"},{"type":"observe","mode":"text","refId":"r"}]}`, target))
 	if !r.IsError {
 		t.Fatalf("invalid observe step was accepted: %+v", r)
 	}
 	a.Quiet()
 
-	p = c.Start("browser.act", j(`{"targetId":%q,"steps":[
+	p = c.Start("browser_act", j(`{"targetId":%q,"steps":[
 		{"type":"navigate","url":"https://next.test"},
 		{"type":"evaluate","code":"''"},
 		{"type":"observe","refId":"scope","maxChars":900,"filter":"interactive"},
@@ -117,7 +117,7 @@ func TestTargetsStayPinnedAndActsFailFast(t *testing.T) {
 
 	// Failed close retains ownership for retry; neither close follows the new default.
 	for _, failed := range []bool{true, false} {
-		p := c.Start("browser.close", j(`{"targetId":%q}`, target))
+		p := c.Start("browser_close", j(`{"targetId":%q}`, target))
 		call := a.NextTool("tabs_close")
 		equalJSON(t, call.Args["tabId"], `42`)
 		if failed {
@@ -137,11 +137,11 @@ func TestReconnectRejectsTargetActionsAndCleanup(t *testing.T) {
 	target := openBlank(t, c, old)
 	replacement := s.connectExt(t, "a")
 
-	r := c.Call("browser.act", j(`{"targetId":%q,"steps":[{"type":"evaluate","code":"document.title"}]}`, target))
+	r := c.Call("browser_act", j(`{"targetId":%q,"steps":[{"type":"evaluate","code":"document.title"}]}`, target))
 	equalJSON(t, r.Get("status"), `"failed"`)
 	contains(t, r.Str("results", 0, "error"), "disconnected")
 	for range 2 {
-		r := c.Call("browser.close", j(`{"targetId":%q}`, target))
+		r := c.Call("browser_close", j(`{"targetId":%q}`, target))
 		equalJSON(t, r.Get("closed"), `false`)
 		equalJSON(t, r.Get("status"), `"failed"`)
 	}
@@ -155,7 +155,7 @@ func TestActStepsReportChangesOneLinePerStep(t *testing.T) {
 	c := s.client(t)
 	target := openBlank(t, c, ext)
 
-	p := c.Start("browser.act", j(`{"targetId":%q,"steps":[
+	p := c.Start("browser_act", j(`{"targetId":%q,"steps":[
 		{"type":"click","refId":"kqx12"},
 		{"type":"check","refId":"kqx13"},
 		{"type":"check","refId":"kqx14","checked":false},
@@ -207,7 +207,7 @@ func TestActStepsReportChangesOneLinePerStep(t *testing.T) {
 	}
 
 	// Standalone observation defaults to a bounded page budget and forwards cursor.
-	p = c.Start("browser.observe", j(`{"targetId":%q,"cursor":40}`, target))
+	p = c.Start("browser_observe", j(`{"targetId":%q,"cursor":40}`, target))
 	read := ext.NextTool("read_page")
 	equalJSON(t, read.Args["maxChars"], `8000`)
 	equalJSON(t, read.Args["cursor"], `40`)
@@ -225,7 +225,7 @@ func TestActWaitsInFullAfterTheLastFieldStepOfARun(t *testing.T) {
 	c := s.client(t)
 	target := openBlank(t, c, ext)
 
-	p := c.Start("browser.act", j(`{"targetId":%q,"steps":[
+	p := c.Start("browser_act", j(`{"targetId":%q,"steps":[
 		{"type":"fill","refId":"kqx1","value":"Ada"},
 		{"type":"select","name":"Country","value":"United States"},
 		{"type":"fill","name":"ZIP","value":"97001"},
@@ -263,7 +263,7 @@ func TestActChecksOnlyTheLastValueAFieldWasGivenInARun(t *testing.T) {
 	c := s.client(t)
 	target := openBlank(t, c, ext)
 
-	p := c.Start("browser.act", j(`{"targetId":%q,"steps":[
+	p := c.Start("browser_act", j(`{"targetId":%q,"steps":[
 		{"type":"fill","refId":"kqx1","value":"Ada"},
 		{"type":"fill","refId":"kqx1","value":"Bea"},
 		{"type":"fill","refId":"kqx2","value":"x"}]}`, target))
@@ -289,7 +289,7 @@ func TestActScrollNamesTheElementThatMoved(t *testing.T) {
 		{`{"refId":"abc9","scrolled":"abc9","delta":{"x":0,"y":120.4},"boundary":true}`, "scrolled abc9 dy=120; at the end"},
 		{`{"refId":"abc9","scrolled":"abc12 <div id=\"feed\">","delta":{"x":0,"y":0},"boundary":true}`, "scrolled abc12 <div id=\"feed\"> (from abc9) without moving; at the end"},
 	} {
-		p := c.Start("browser.act", j(`{"targetId":%q,"steps":[{"type":"scroll","refId":"abc9"}]}`, target))
+		p := c.Start("browser_act", j(`{"targetId":%q,"steps":[{"type":"scroll","refId":"abc9"}]}`, target))
 		ext.Reply(ext.Next(), tc.reply)
 		if r := p.Wait(); r.Text != "targetId: "+target+"\n"+tc.line {
 			t.Fatalf("rendered scroll: %q", r.Text)
@@ -303,7 +303,7 @@ func TestActObserveFallsBackToThePageWhenItsScopeWasReplaced(t *testing.T) {
 	c := s.client(t)
 	target := openBlank(t, c, ext)
 
-	p := c.Start("browser.act", j(`{"targetId":%q,"steps":[
+	p := c.Start("browser_act", j(`{"targetId":%q,"steps":[
 		{"type":"check","refId":"svs286"},
 		{"type":"observe","refId":"svs282","filter":"interactive","cursor":40}]}`, target))
 	ext.Reply(ext.NextTool("act_element"), `{"refId":"svs286","changes":{"settledMs":400,"quiet":true}}`)
@@ -322,7 +322,7 @@ func TestActObserveFallsBackToThePageWhenItsScopeWasReplaced(t *testing.T) {
 	}
 
 	// Other observation failures still stop the act.
-	p = c.Start("browser.act", j(`{"targetId":%q,"steps":[{"type":"observe","refId":"svs282"}]}`, target))
+	p = c.Start("browser_act", j(`{"targetId":%q,"steps":[{"type":"observe","refId":"svs282"}]}`, target))
 	ext.ReplyError(ext.NextTool("read_page"), "Document navigated or frame disappeared during observation; read a fresh snapshot.")
 	equalJSON(t, p.Wait().Get("stoppedAt"), `0`)
 }
@@ -334,31 +334,31 @@ func TestObservationBudgetsAndCeilings(t *testing.T) {
 	target := openBlank(t, c, ext)
 
 	// Text mode takes a budget and a cursor.
-	p := c.Start("browser.act", j(`{"targetId":%q,"steps":[{"type":"observe","mode":"text","maxChars":2000,"cursor":2000}]}`, target))
+	p := c.Start("browser_act", j(`{"targetId":%q,"steps":[{"type":"observe","mode":"text","maxChars":2000,"cursor":2000}]}`, target))
 	read := ext.NextTool("get_page_text")
 	equalJSON(t, read.Args, `{"maxChars":2000,"cursor":2000}`)
 	ext.Reply(read, "tail")
 	equalJSON(t, p.Wait().Get("results", 0, "content"), `"tail"`)
 	// ...but not accessibility options.
-	isErrorWith(t, c.Call("browser.act", j(`{"targetId":%q,"steps":[{"type":"observe","mode":"text","filter":"interactive"}]}`, target)),
+	isErrorWith(t, c.Call("browser_act", j(`{"targetId":%q,"steps":[{"type":"observe","mode":"text","filter":"interactive"}]}`, target)),
 		"refId/filter/depth/compact require mode a11y")
 
 	// a11y above its cap is reduced to the cap.
-	p = c.Start("browser.observe", j(`{"targetId":%q,"maxChars":20000}`, target))
+	p = c.Start("browser_observe", j(`{"targetId":%q,"maxChars":20000}`, target))
 	read = ext.NextTool("read_page")
 	equalJSON(t, read.Args["maxChars"], `12000`)
 	ext.Reply(read, "Frames: 1")
 	p.Wait()
 
 	// Text reads content up to the full ceiling.
-	p = c.Start("browser.observe", j(`{"targetId":%q,"mode":"text","maxChars":20000}`, target))
+	p = c.Start("browser_observe", j(`{"targetId":%q,"mode":"text","maxChars":20000}`, target))
 	read = ext.NextTool("get_page_text")
 	equalJSON(t, read.Args, `{"maxChars":20000}`)
 	ext.Reply(read, readablePage)
 	p.Wait()
 
 	// The act observe step gets the same cap.
-	p = c.Start("browser.act", j(`{"targetId":%q,"steps":[{"type":"observe","maxChars":16000}]}`, target))
+	p = c.Start("browser_act", j(`{"targetId":%q,"steps":[{"type":"observe","maxChars":16000}]}`, target))
 	read = ext.NextTool("read_page")
 	equalJSON(t, read.Args["maxChars"], `12000`)
 	ext.Reply(read, "Frames: 1")
@@ -369,9 +369,9 @@ func TestObservationBudgetsAndCeilings(t *testing.T) {
 		tool string
 		args string
 	}{
-		{"browser.observe", fmt.Sprintf(`{"targetId":%q,"mode":"text","maxChars":20001}`, target)},
-		{"browser.act", fmt.Sprintf(`{"targetId":%q,"steps":[{"type":"observe","maxChars":60000}]}`, target)},
-		{"browser.batch.flow", `{"urls":["https://a.invalid"],"steps":[{"type":"observe","maxChars":30000}]}`},
+		{"browser_observe", fmt.Sprintf(`{"targetId":%q,"mode":"text","maxChars":20001}`, target)},
+		{"browser_act", fmt.Sprintf(`{"targetId":%q,"steps":[{"type":"observe","maxChars":60000}]}`, target)},
+		{"browser_batch_flow", `{"urls":["https://a.invalid"],"steps":[{"type":"observe","maxChars":30000}]}`},
 	} {
 		isErrorWith(t, c.Call(call.tool, j("%s", call.args)), "maxChars is at most 20000")
 	}
@@ -387,7 +387,7 @@ func TestActWaitPollsItsConditionAndATimeoutContinues(t *testing.T) {
 	// Met on the second poll: returns then, not at the timeout. Text waits
 	// run on the watch probe over the page's text.
 	started := time.Now()
-	p := c.Start("browser.act", j(`{"targetId":%q,"steps":[{"type":"wait","text":"Results  READY"}]}`, target))
+	p := c.Start("browser_act", j(`{"targetId":%q,"steps":[{"type":"wait","text":"Results  READY"}]}`, target))
 	first := ext.NextTool("watch_probe")
 	equalJSON(t, first.Args["target"], `{"kind":"page"}`)
 	equalJSON(t, first.Args["condition"], `{"kind":"text","text":"Results  READY"}`)
@@ -411,7 +411,7 @@ func TestActWaitPollsItsConditionAndATimeoutContinues(t *testing.T) {
 
 	// A ref that left the document is hidden; a timeout is a result and the
 	// following observe still runs.
-	p = c.Start("browser.act", j(`{"targetId":%q,"steps":[
+	p = c.Start("browser_act", j(`{"targetId":%q,"steps":[
 		{"type":"wait","refId":"abc7","state":"hidden"},
 		{"type":"wait","textGone":"Loading","timeoutMs":300},
 		{"type":"observe","mode":"text"}]}`, target))
@@ -444,11 +444,11 @@ func TestActWaitPollsItsConditionAndATimeoutContinues(t *testing.T) {
 	contains(t, r.Text, "ms: text \"Loading\" is gone (last check failed: Cannot find context); continuing\nobserved:")
 
 	// A visible/enabled wait on a gone ref can never hold: it fails.
-	p = c.Start("browser.act", j(`{"targetId":%q,"steps":[{"type":"wait","refId":"abc7","state":"visible"}]}`, target))
+	p = c.Start("browser_act", j(`{"targetId":%q,"steps":[{"type":"wait","refId":"abc7","state":"visible"}]}`, target))
 	ext.ReplyError(ext.NextTool("get_element_info"), "Stale ref abc7: its node or document disappeared.")
 	equalJSON(t, p.Wait().Get("status"), `"failed"`)
 
-	p = c.Start("browser.act", j(`{"targetId":%q,"steps":[{"type":"wait","refId":"abc7","state":"enabled"}]}`, target))
+	p = c.Start("browser_act", j(`{"targetId":%q,"steps":[{"type":"wait","refId":"abc7","state":"enabled"}]}`, target))
 	ext.Reply(ext.NextTool("get_element_info"), `{"visible":true,"disabled":false}`)
 	equalJSON(t, p.Wait().Get("results", 0, "met"), `true`)
 
@@ -461,7 +461,7 @@ func TestActWaitPollsItsConditionAndATimeoutContinues(t *testing.T) {
 		{`[{"type":"wait","text":"a","ms":5}]`, "not both"},
 		{`[{"type":"navigate","url":"https://must-not-run.invalid"},{"type":"evaluate","code":""}]`, "code must be nonempty"},
 	} {
-		isErrorWith(t, c.Call("browser.act", j(`{"targetId":%q,"steps":%s}`, target, tc.steps)), tc.message)
+		isErrorWith(t, c.Call("browser_act", j(`{"targetId":%q,"steps":%s}`, target, tc.steps)), tc.message)
 	}
 	ext.Quiet()
 }
@@ -471,7 +471,7 @@ func TestOpenReturnsAtDispatchAndFirstUseSettlesReadiness(t *testing.T) {
 	ext := s.connectExt(t, "a")
 	c := s.client(t)
 	open := func() Result {
-		p := c.Start("browser.open", j(`{"url":"https://test.invalid","observe":false}`))
+		p := c.Start("browser_open", j(`{"url":"https://test.invalid","observe":false}`))
 		ext.Reply(ext.NextTool("tabs_create"), "Created tab: 43")
 		return p.Wait()
 	}
@@ -483,7 +483,7 @@ func TestOpenReturnsAtDispatchAndFirstUseSettlesReadiness(t *testing.T) {
 
 	// The first use waits once for the page, by extract's readiness rule (the
 	// extension polls; live-refs E covers the rule itself), then reads.
-	p := c.Start("browser.observe", j(`{"targetId":%q,"mode":"text"}`, target))
+	p := c.Start("browser_observe", j(`{"targetId":%q,"mode":"text"}`, target))
 	ready := ext.NextTool("extract_page")
 	// Its guard is what remains of the 4 s cap.
 	if guard, _ := ready.Args["guardMs"].(float64); guard <= 3000 || guard > 4000 {
@@ -498,7 +498,7 @@ func TestOpenReturnsAtDispatchAndFirstUseSettlesReadiness(t *testing.T) {
 	equalJSON(t, p.Wait().Get("content"), `"Short."`)
 
 	// Settled once: the next act goes straight to its step.
-	p = c.Start("browser.act", j(`{"targetId":%q,"steps":[{"type":"evaluate","code":"1"}]}`, target))
+	p = c.Start("browser_act", j(`{"targetId":%q,"steps":[{"type":"evaluate","code":"1"}]}`, target))
 	eval := ext.NextTool("javascript_tool")
 	equalJSON(t, eval.Args["code"], `"1"`)
 	ext.Reply(eval, "1")
@@ -508,7 +508,7 @@ func TestOpenReturnsAtDispatchAndFirstUseSettlesReadiness(t *testing.T) {
 	// poll: the wait keeps polling to its 4 s cap, then the step runs anyway.
 	slow := open()
 	started := time.Now()
-	p = c.Start("browser.act", j(`{"targetId":%q,"steps":[{"type":"evaluate","code":"2"}]}`, slow.Str("targetId")))
+	p = c.Start("browser_act", j(`{"targetId":%q,"steps":[{"type":"evaluate","code":"2"}]}`, slow.Str("targetId")))
 	for {
 		call := ext.Next()
 		if call.Tool == "javascript_tool" {
@@ -529,13 +529,13 @@ func TestOpenReturnsAtDispatchAndFirstUseSettlesReadiness(t *testing.T) {
 	// A watch is a first use too: its first probe must not land on the
 	// about:blank a just-opened tab still shows.
 	fresh := open()
-	p = c.Start("browser.watch", j(`{"targetId":%q,"text":"Done"}`, fresh.Str("targetId")))
+	p = c.Start("browser_watch", j(`{"targetId":%q,"text":"Done"}`, fresh.Str("targetId")))
 	ext.ReplyResult(ext.NextTool("extract_page"), snapshot("Short."))
 	probe := ext.NextTool("watch_probe")
 	ext.Reply(probe, `{"tab":"live","url":"https://test.invalid/","records":[{"at":1,"met":false}]}`)
 	watch := p.Wait()
 	equalJSON(t, watch.Get("active"), `true`)
-	stopped := c.Start("browser.watch", j(`{"watchId":%q,"stop":true}`, watch.Str("watchId")))
+	stopped := c.Start("browser_watch", j(`{"watchId":%q,"stop":true}`, watch.Str("watchId")))
 	for {
 		call := ext.NextTool("watch_probe")
 		ext.Reply(call, `{"tab":"live","url":"https://test.invalid/","records":[]}`)
@@ -551,7 +551,7 @@ func TestCancellationStopsTheNextEffect(t *testing.T) {
 	ext := s.connectExt(t, "a")
 	c := s.client(t)
 	target := openBlank(t, c, ext)
-	p := c.Start("browser.act", j(`{"targetId":%q,"steps":[
+	p := c.Start("browser_act", j(`{"targetId":%q,"steps":[
 		{"type":"evaluate","code":"firstEffect()"},
 		{"type":"navigate","url":"https://must-not-run.invalid"}]}`, target))
 	first := ext.NextTool("javascript_tool")
@@ -565,20 +565,20 @@ func TestSessionDefaultTarget(t *testing.T) {
 	s := startServer(t)
 	ext := s.connectExt(t, "a")
 	c := s.client(t)
-	isErrorWith(t, c.Call("browser.observe", j(`{}`)), "targetId is required")
+	isErrorWith(t, c.Call("browser_observe", j(`{}`)), "targetId is required")
 
 	target := openBlank(t, c, ext)
-	p := c.Start("browser.observe", j(`{"mode":"text"}`))
+	p := c.Start("browser_observe", j(`{"mode":"text"}`))
 	ext.Reply(ext.NextTool("get_page_text"), readablePage)
 	equalJSON(t, p.Wait().Get("targetId"), fmt.Sprintf("%q", target))
 
 	// The default is per MCP session.
-	isErrorWith(t, s.client(t).Call("browser.observe", j(`{}`)), "targetId is required")
+	isErrorWith(t, s.client(t).Call("browser_observe", j(`{}`)), "targetId is required")
 
 	// close:true on the last call closes the target and clears the default.
-	p = c.Start("browser.observe", j(`{"mode":"text","close":true}`))
+	p = c.Start("browser_observe", j(`{"mode":"text","close":true}`))
 	ext.Reply(ext.NextTool("get_page_text"), readablePage)
 	ext.Reply(ext.NextTool("tabs_close"), "closed")
 	equalJSON(t, p.Wait().Get("closed"), `true`)
-	isErrorWith(t, c.Call("browser.observe", j(`{}`)), "targetId is required")
+	isErrorWith(t, c.Call("browser_observe", j(`{}`)), "targetId is required")
 }

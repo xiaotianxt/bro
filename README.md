@@ -167,7 +167,7 @@ URLs, or tokens.
 The Pi package in `pi-extension/` uses Pi's extension API and the official MCP
 TypeScript SDK. It reads the bearer token directly from `~/.bro/settings.json`,
 keeps one MCP connection per Pi session, and registers bro's live tool schemas
-under a `bro_` namespace. Search, extract/batch.extract/batch.flow, and
+under a `bro_` namespace. Search, extract/batch_extract/batch_flow, and
 open/attach/observe/click/fill/press/act/close start active, selected by server
 metadata. `bro_search_tools` enables server-owned capability packs for tabs,
 frames, accessibility, console, visual input, uploads, and user scripts.
@@ -246,27 +246,27 @@ bro call browsers_context
 
 ## Main Tools
 
-- `browser.extract`: open one URL, extract visible text, close by default;
+- `browser_extract`: open one URL, extract visible text, close by default;
   without `url`, read the active tab (or `tabId`) in place
-- `browser.batch.extract`: extract many URLs in parallel
-- `browser.batch.flow`: run the same ordered interaction on many URLs in
+- `browser_batch_extract`: extract many URLs in parallel
+- `browser_batch_flow`: run the same ordered interaction on many URLs in
   parallel, close by default
-- `browser.console.capture`: open a page, trigger console output, collect logs
+- `browser_console_capture`: open a page, trigger console output, collect logs
   or exceptions, and clean up in one call
-- `browser.network.capture`: open a page, trigger requests, and collect matching
+- `browser_network_capture`: open a page, trigger requests, and collect matching
   request metadata and bounded response bodies in one call
-- `browser.open`: create an owned background tab and return a browser/tab-pinned
+- `browser_open`: create an owned background tab and return a browser/tab-pinned
   `targetId` with the first observation (`observe: false` returns at dispatch)
-- `browser.attach`: make a tab bro did not open (from `tabs_context`) a target;
+- `browser_attach`: make a tab bro did not open (from `tabs_context`) a target;
   bro never closes an attached tab
-- `browser.observe`: scoped, bounded a11y observations with short stable refs
+- `browser_observe`: scoped, bounded a11y observations with short stable refs
   (`kqx12`) and cursor continuation; text mode for reading main-frame content
-- `browser.act`: compose ordered `navigate`, `evaluate`, `wait`, ref
+- `browser_act`: compose ordered `navigate`, `evaluate`, `wait`, ref
   `click/fill/select/check/scroll`, and `observe` steps; validate before
   effects, stop on runtime failure, and report one line per step
-- `browser.close`: close the owned target; `close: true` on a target's last
+- `browser_close`: close the owned target; `close: true` on a target's last
   observe/act/click/fill/press does it in the same call
-- `browser.watch`: watch a target for a change (text appears or is gone, a
+- `browser_watch`: watch a target for a change (text appears or is gone, a
   pattern matches, an element's state, any change, a match count) without
   polling by hand; read events with a cursor and a long-poll `waitMs`. For a
   background agent task, run the CLI instead; it prints one JSON line per
@@ -284,14 +284,14 @@ See the [facade guide](docs/browser-facade.md) and [interaction
 internals](docs/interaction-internals.md). A dispatched action is not proof of
 the application outcome; observe to verify it.
 
-Use `browser.batch.flow` when each page needs the same interaction before
+Use `browser_batch_flow` when each page needs the same interaction before
 reading data, for example opening a reviews modal on every product page and
 then returning a structured `evaluate` result. It keeps the repeated workflow inside
 one MCP call with bounded per-URL timeouts and cleanup, instead of requiring the
 agent to open, act on, and close many separate targets.
 
 Everything a target does goes through these tools: navigation and script
-evaluation are `browser.act` steps, and `browser.observe` lists frame IDs for
+evaluation are `browser_act` steps, and `browser_observe` lists frame IDs for
 frame-aware steps. Besides them, `computer` takes screenshots and real pointer
 and key input. Ref click/scroll and `computer` input temporarily emulate page
 focus without selecting a tab or focusing its window; emulation is cleared
@@ -300,8 +300,8 @@ visibility semantics.
 
 Extraction defaults are intentionally compact for agent workflows:
 
-- text is capped at 20,000 characters for one page (`browser.extract`) and
-  8,000 per page in `browser.batch.extract`
+- text is capped at 20,000 characters for one page (`browser_extract`) and
+  8,000 per page in `browser_batch_extract`
 - links are omitted unless `includeLinks:true`
 - accessibility-tree fallback is omitted unless `includeA11y:true`
 - screenshots default to lower JPEG quality; pass `quality` only when visual

@@ -24,21 +24,21 @@ function tool(name: string, description = "", properties: string[] = []): Tool {
 describe("bro tool catalog", () => {
   it("activates only the tools the server marks as default", () => {
     const catalog = buildBroCatalog([
-      { ...tool("browser.open"), _meta: { "bro/default": true } },
-      { ...tool("browser.network.capture"), _meta: { "bro/default": false } },
+      { ...tool("browser_open"), _meta: { "bro/default": true } },
+      { ...tool("browser_network_capture"), _meta: { "bro/default": false } },
       tool("javascript_tool"),
     ], []);
-    expect(defaultBroTools(catalog).map((t) => t.upstream.name)).toEqual(["browser.open"]);
+    expect(defaultBroTools(catalog).map((t) => t.upstream.name)).toEqual(["browser_open"]);
   });
 
   it("keeps target identity separate from automatic or explicit owner naming", () => {
     const session = { id: "pi", name: "Review" };
-    expect(prepareBroArguments("browser.act", { targetId: "target" }, session)).toEqual({ targetId: "target" });
-    expect(prepareBroArguments("browser.open", { ownerSessionId: "other", label: "Explicit" }, session)).toEqual({ ownerSessionId: "other", label: "Explicit" });
+    expect(prepareBroArguments("browser_act", { targetId: "target" }, session)).toEqual({ targetId: "target" });
+    expect(prepareBroArguments("browser_open", { ownerSessionId: "other", label: "Explicit" }, session)).toEqual({ ownerSessionId: "other", label: "Explicit" });
   });
 
   it("normalizes names into a collision-resistant Pi namespace", () => {
-    expect(normalizeBroToolName("browser.batch.extract")).toBe("bro_browser_batch_extract");
+    expect(normalizeBroToolName("browser_batch_extract")).toBe("bro_browser_batch_extract");
     expect(normalizeBroToolName("find")).toBe("bro_find");
   });
 
@@ -178,7 +178,7 @@ describe("MCP result mapping", () => {
       structuredContent: { status: "ok" },
     } as unknown as CallToolResult;
 
-    expect(mapMcpToolResult("browser.extract", result).content[0]).toEqual({
+    expect(mapMcpToolResult("browser_extract", result).content[0]).toEqual({
       type: "text",
       text: '{\n  "status": "ok"\n}',
     });

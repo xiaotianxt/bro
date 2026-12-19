@@ -35,15 +35,15 @@ entry with `pi remove /absolute/path/to/bro` to avoid loading both copies.
 
 ## Behavior
 
-- MCP tool names are normalized, for example `browser.batch.extract` becomes `bro_browser_batch_extract`.
-- The server marks the default tools: search, extract/batch.extract/batch.flow, and `browser.open/attach/observe/click/fill/press/act/close`. Older servers keep the legacy defaults. Internal tools are not registered in Pi.
+- MCP tool names are normalized, for example `browser_batch_extract` becomes `bro_browser_batch_extract`.
+- The server marks the default tools: search, extract/batch_extract/batch_flow, and `browser_open/attach/observe/click/fill/press/act/close`. Older servers keep the legacy defaults. Internal tools are not registered in Pi.
 - `bro_search_tools` loads server-owned capability packs (tabs, interaction, console, network, visual, user scripts). Search `CDP extension recovery` (v1.2.0+) for extension diagnosis/pause/resume, or `1Password login` (v1.3.0+) for same-site, non-CDP login filling that never submits; see [security boundaries](../docs/onepassword-login.md).
-- `browser.open` receives Pi's session identity and label automatically; no session naming calls are needed.
+- `browser_open` receives Pi's session identity and label automatically; no session naming calls are needed.
 - Ref input emulates page focus without activating the user's tab.
 - MCP errors become failed Pi tool results. Text output is bounded to Pi's 50 KB / 2,000-line limit.
 - Session shutdown closes unfinished owned targets and Pi-owned tabs, reporting failures; `/reload` preserves them.
 
-Routing: known URLs → `browser.extract` / `browser.batch.extract`; the same interaction on several pages → `browser.batch.flow`; one interactive page → `browser.open` (returns the first observation), then `browser.act` with `observe` steps and `close: true` on the last call. See [Browser facade](../docs/browser-facade.md).
+Routing: known URLs → `browser_extract` / `browser_batch_extract`; the same interaction on several pages → `browser_batch_flow`; one interactive page → `browser_open` (returns the first observation), then `browser_act` with `observe` steps and `close: true` on the last call. See [Browser facade](../docs/browser-facade.md).
 
 ## Development
 

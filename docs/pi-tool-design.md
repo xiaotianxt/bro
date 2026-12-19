@@ -54,7 +54,7 @@ After adding one-call network capture, typed select steps, framework-aware input
 | Network request and body | 0/3 | 3/3 | 139.1 → 12.7 s | 25.7 → 1.3 | 145,687 → 6,925 |
 | Sauce Demo login and sort | 2/3 | 3/3 | 144.0 → 30.6 s | 22.7 → 6.0 | 1,014,322 → 23,563 |
 
-Spark's previously failed Sauce Demo run fell from 238.5 seconds, 39 calls, and 2.90 million billed tokens to 19.4 seconds, 5 calls, and 21,061 tokens. With `browser.network.capture` active by default, Spark and Sol completed the network task in one tool call; Mini used one search call plus capture.
+Spark's previously failed Sauce Demo run fell from 238.5 seconds, 39 calls, and 2.90 million billed tokens to 19.4 seconds, 5 calls, and 21,061 tokens. With `browser_network_capture` active by default, Spark and Sol completed the network task in one tool call; Mini used one search call plus capture.
 
 Adding the network facade to the default tool set increased the controlled GPT-5.4 Mini no-op request from 1,630 to 2,231 input tokens. The additional 601 schema tokens are justified by the network task's reduction from 145,687 to 6,925 mean billed tokens. This should be revisited if server-owned capability packs make one-turn discovery reliable.
 
@@ -110,7 +110,7 @@ Across the three network tasks:
 
 Even `timeoutMs:0` did not make a direct multi-call probe reliable. Monitoring state lives in the Manifest V3 service worker and must survive model think time between MCP calls. It cannot be treated as a dependable cross-turn primitive.
 
-The implemented durable fix is `browser.network.capture`, a single owner-layer operation that performs:
+The implemented durable fix is `browser_network_capture`, a single owner-layer operation that performs:
 
 1. attach and enable network monitoring;
 2. execute navigation, interaction, or JavaScript trigger;
@@ -179,7 +179,7 @@ Overall success was 11/14. Successful runs averaged 14.7 calls and 115,198 bille
 
 Decisive signals:
 
-- `browser.network.capture` again completed a complex POST, custom-header, post-data, and response-body task in one call.
+- `browser_network_capture` again completed a complex POST, custom-header, post-data, and response-body task in one call.
 - `bro_search_tools` was called 62 times, so individual keyword discovery remains a major tax.
 - `computer` was called 89 times. `left_click_drag` repeatedly reached the 30-second bridge timeout and could leave CDP attached, causing later tools to report another debugger already attached.
 - iframe tools lacked stable frame enumeration and `frameId` targeting. The model exhausted 91 calls across flow, ref, tab, shortcut, and GIF tools without reaching the editable child frame.
@@ -208,7 +208,7 @@ All four completed. The changes were:
 - include CSS viewport and device-scale coordinate guidance with screenshots
 - publish `frames_list` and accept `frameId` in flow eval/click/fill/select/read steps
 - publish server-owned capability metadata consumed as coherent Pi tool packs
-- add `browser.console.capture` so monitor, trigger, collection, and cleanup share one call
+- add `browser_console_capture` so monitor, trigger, collection, and cleanup share one call
 
 Each rerun required exactly one `bro_search_tools` call. The iframe workflow then used `frames_list` plus one frame-aware flow action. Canvas remains the slowest successful cell because visual reasoning took 236.6 seconds even though tool calls fell to eight.
 
@@ -218,11 +218,11 @@ This records the policy as of these experiments. Most tools it lists have since 
 
 ### Keep active initially
 
-- `browser.extract`
+- `browser_extract`
 - `browser.current.extract`
-- `browser.batch.extract`
-- `browser.batch.flow`
-- `browser.network.capture`
+- `browser_batch_extract`
+- `browser_batch_flow`
+- `browser_network_capture`
 - `browser.flow.start`
 - `browser.flow.observe`
 - `browser.flow.act`
@@ -240,7 +240,7 @@ Keep these 30 model-facing capabilities available through dynamic loading:
 - advanced page work: `computer`, `navigate`, `resize_window`, `read_page`,
   `find`, `frames_list`, `javascript_tool`, `form_input`, `click_element`, `scroll_element`,
   `fill_element`, `get_element_info`, `wait_for_element`
-- diagnostics and media: `browser.console.capture`, `read_console_messages`,
+- diagnostics and media: `browser_console_capture`, `read_console_messages`,
   `file_upload`, `gif_creator`, `shortcuts_list`, `shortcuts_execute`
 - persistent scripts: `userscripts_register`, `userscripts_unregister`,
   `userscripts_list`
@@ -265,7 +265,7 @@ published migration window.
 
 1. Add generic readiness controls such as `waitForText` or `waitForSelector`, and consider refId actions inside `browser.flow.act`.
 2. Reduce the remaining canvas visual-reasoning time with bounded screenshot regions or an outcome-level visual drag facade.
-3. Compare removing only `browser.batch.flow` from the default set; the extraction-only default still regresses Mini even with capability packs.
+3. Compare removing only `browser_batch_flow` from the default set; the extraction-only default still regresses Mini even with capability packs.
 4. Repeat visual and high-tail workflows across model tiers before consolidating additional tools.
 
 ## Revisit the default tool count when

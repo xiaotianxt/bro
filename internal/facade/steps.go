@@ -70,7 +70,7 @@ func (c waitCondition) describe() string {
 	}
 }
 
-// step is one parsed act or batch.flow step. Every step of a request parses
+// step is one parsed act or batch_flow step. Every step of a request parses
 // before any effect, so css+refId or refId+frameId never half-run a flow.
 type step struct {
 	kind       stepKind
@@ -359,7 +359,7 @@ func parseWait(r rawStep) (step, error) {
 		}
 		return step{kind: stepWaitFor, cond: *cond, timeoutMs: timeout}, nil
 	case r.Ms == nil && cond == nil:
-		return step{}, errors.New("wait requires a condition (text, textGone, or refId with state) or, in batch.flow, ms")
+		return step{}, errors.New("wait requires a condition (text, textGone, or refId with state) or, in batch_flow, ms")
 	default:
 		return step{}, errors.New("wait takes either ms or a condition with optional timeoutMs, not both")
 	}
@@ -493,7 +493,7 @@ func (f *Facade) runStep(ctx context.Context, s session, st step, observeBudget 
 			}
 			return f.actElement(ctx, s, args, st.action)
 		}
-		// batch.flow rejects refs at parse time; this path keeps the
+		// batch_flow rejects refs at parse time; this path keeps the
 		// extension's direct ref tools for completeness.
 		switch st.action.kind {
 		case actClick:
@@ -608,7 +608,7 @@ func (f *Facade) registerPopups(opener session, report map[string]any) {
 			continue
 		}
 		url, _ := p["url"].(string)
-		// Not loaded yet: its first act or observe settles it, as after browser.open.
+		// Not loaded yet: its first act or observe settles it, as after browser_open.
 		s := session{ID: newTargetID(), TabID: int64(tabID), Browser: opener.Browser, URL: url, ReadyPending: true}
 		f.store(s)
 		popups[i] = map[string]any{"targetId": s.ID, "tabId": s.TabID, "url": url}

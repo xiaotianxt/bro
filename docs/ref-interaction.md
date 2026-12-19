@@ -10,9 +10,9 @@ Introduced in **v1.1.0**. Upgrade the server and browser extension together. Exi
 
 ## User-facing workflow
 
-In 1.4, `browser.observe` defaults to a compact native accessibility snapshot containing frame trees, Shadow DOM controls, labels, values and relevant states. The same observation is composable inside `browser.act`. `mode: "text"` remains an explicit main-frame text option.
+In 1.4, `browser_observe` defaults to a compact native accessibility snapshot containing frame trees, Shadow DOM controls, labels, values and relevant states. The same observation is composable inside `browser_act`. `mode: "text"` remains an explicit main-frame text option.
 
-Use the returned opaque refs directly in `browser.act`:
+Use the returned opaque refs directly in `browser_act`:
 
 ```json
 {"targetId":"TARGET","steps":[
@@ -27,15 +27,15 @@ The refs identify their own frames. Do not supply `css` or `frameId` with `refId
 Typical sequence:
 
 ```text
-browser.open (first observation) → browser.act(refs + observe, close: true)
+browser_open (first observation) → browser_act(refs + observe, close: true)
 ```
 
-Ref-only `scroll` steps are also supported in `browser.act`; pair them with
+Ref-only `scroll` steps are also supported in `browser_act`; pair them with
 `observe` to verify intermediate UI states in one call without replacing refs.
 See [Input focus](input-focus.md) for current focus/rendering semantics
 and structured movement/boundary results.
 
-The `browser.*` interaction tools and `computer` share one ref identity/resolution mechanism. `browser.observe` exposes the `refId`, `filter`, `depth`, `maxChars`, `cursor` and `compact` controls of the extension's internal `read_page`; these options are rejected with `mode: text`. `read_page` defaults to `filter: all`, `compact: true`, `depth: 20`, and a shared 8,000-character budget (3,000 for an act `observe` step); truncated output reports a `cursor` for continuation. Use `filter: interactive` for a shorter controls-only view. `compact: false` retains unnamed structural nodes. Scope `refId` narrows to its AX subtree **within its owning document**; omit it for all frame trees.
+The `browser_*` interaction tools and `computer` share one ref identity/resolution mechanism. `browser_observe` exposes the `refId`, `filter`, `depth`, `maxChars`, `cursor` and `compact` controls of the extension's internal `read_page`; these options are rejected with `mode: text`. `read_page` defaults to `filter: all`, `compact: true`, `depth: 20`, and a shared 8,000-character budget (3,000 for an act `observe` step); truncated output reports a `cursor` for continuation. Use `filter: interactive` for a shorter controls-only view. `compact: false` retains unnamed structural nodes. Scope `refId` narrows to its AX subtree **within its owning document**; omit it for all frame trees.
 
 ## Identity and failure contracts
 
@@ -46,7 +46,7 @@ The `browser.*` interaction tools and `computer` share one ref identity/resoluti
 - A ref from another tab, removed frame or former document fails. Cross-document navigation and disconnected/replaced nodes fail rather than falling back to a guessed selector, copied attribute, or a new node with the same label.
 - Service-worker restart loses the volatile registry and starts a new epoch; refs from the old epoch fail with an explicit "earlier page registry" error. There is no attempt to resurrect uncertain identity.
 - A covered ref click dispatches nothing and names the covering element and its overlay as fresh refs. `check` sets a native radio/checkbox through its activation behavior instead; see [Interaction internals](interaction-internals.md).
-- `browser.batch.flow` creates new tabs and cannot reuse existing snapshot refs. It accepts CSS/eval templates; the server rejects ref steps before creating tabs.
+- `browser_batch_flow` creates new tabs and cannot reuse existing snapshot refs. It accepts CSS/eval templates; the server rejects ref steps before creating tabs.
 - Act argument validation completes before any step executes. Invalid `css + refId`, `refId + frameId`, missing targets, or missing values cannot produce partially executed flows. Runtime failure still stops subsequent steps and propagates MCP failure.
 - Clicks temporarily emulate page focus without activating the tab/window, check actionability and occlusion, and dispatch trusted CDP input. There is **no JavaScript-click or coordinate-tool fallback**. Internally computed coordinates are part of the ref executor, not an agent-selected alternative target.
 - Ancestor iframe geometry is transformed into top-level CSS coordinates. Rendering is synchronized after scrolling before hit testing and dispatch; clicks are never replayed as a timing workaround.

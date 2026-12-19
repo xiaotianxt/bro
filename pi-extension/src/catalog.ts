@@ -45,6 +45,15 @@ export function normalizeBroToolName(upstreamName: string): string {
   return `bro_${normalized}`;
 }
 
+/**
+ * Reports whether upstreamName is the given bro tool under either spelling:
+ * servers up to 2.4.1 publish `browser.open`, later ones `browser_open`, and
+ * Pi sessions keep whichever name was current when they recorded a call.
+ */
+export function isBroTool(upstreamName: string, tool: "browser_open" | "browser_close"): boolean {
+  return normalizeBroToolName(upstreamName) === normalizeBroToolName(tool);
+}
+
 export function buildBroCatalog(
   tools: Tool[],
   existingPiToolNames: Iterable<string>,
@@ -90,7 +99,7 @@ export function buildBroCatalog(
 }
 
 const CAPABILITY_ALIASES: Record<string, string[]> = {
-  // Refs, frames, uploads and page JavaScript are browser.act steps.
+  // Refs, frames, uploads and page JavaScript are browser_act steps.
   interaction: ["interact", "interaction", "multi-step", "click", "wait for", "page action", "form workflow",
     "accessibility", "refid", "element reference", "shadow dom", "shadow", "iframe", "child frame", "frame",
     "upload", "file input", "javascript", "evaluate"],
@@ -168,7 +177,7 @@ export function prepareBroArguments(
   session: BroSessionDescriptor,
 ): unknown {
   if (!isRecord(args)) return args;
-  if (upstreamName === "browser.open") {
+  if (isBroTool(upstreamName, "browser_open")) {
     return {
       ...args,
       ...(args.ownerSessionId === undefined && session.id ? { ownerSessionId: session.id } : {}),

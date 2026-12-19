@@ -13,7 +13,7 @@
     }
   },
   {
-    "name": "browser.batch.flow",
+    "name": "browser_batch_flow",
     "description": "Open several URLs in owned background tabs, run the same steps on each, and close them. Prefer it to open/act when every page needs the same interaction.",
     "inputSchema": {
       "additionalProperties": false,
@@ -116,7 +116,7 @@
                 "type": "integer"
               },
               "type": {
-                "description": "Required fields: navigate=url, evaluate=code, click=css, fill/select=css+value, wait=ms; read_text has none. Same names as browser.act.",
+                "description": "Required fields: navigate=url, evaluate=code, click=css, fill/select=css+value, wait=ms; read_text has none. Same names as browser_act.",
                 "enum": [
                   "navigate",
                   "evaluate",
@@ -173,7 +173,7 @@
     }
   },
   {
-    "name": "browser.extract",
+    "name": "browser_extract",
     "description": "Read one page's visible text as rendered (a table row stays on one line). With url: open it in a background tab, wait until its content settles, and close the tab. Without url: read an existing tab (tabId from tabs_context, else the active tab) and leave it open. Up to maxChars (20000). Use it instead of open + evaluate to read or search a page. Links and a11y fallback are opt-in.",
     "inputSchema": {
       "additionalProperties": false,
@@ -241,8 +241,8 @@
     }
   },
   {
-    "name": "browser.batch.extract",
-    "description": "Read several URLs in parallel, each as browser.extract does (visible text, 8000 chars per page by default). Links and a11y fallback are opt-in. Defaults: concurrency 6.",
+    "name": "browser_batch_extract",
+    "description": "Read several URLs in parallel, each as browser_extract does (visible text, 8000 chars per page by default). Links and a11y fallback are opt-in. Defaults: concurrency 6.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -333,7 +333,7 @@
     }
   },
   {
-    "name": "browser.console.capture",
+    "name": "browser_console_capture",
     "description": "Open one URL, enable browser console instrumentation, evaluate one JavaScript expression that triggers logs, collect console messages, then clean up in one call. Use instead of carrying console-monitor state across model turns.",
     "inputSchema": {
       "additionalProperties": false,
@@ -386,7 +386,7 @@
     }
   },
   {
-    "name": "browser.network.capture",
+    "name": "browser_network_capture",
     "description": "Open one URL, enable browser network instrumentation, evaluate one JavaScript expression that triggers requests, collect matching request metadata and response bodies, then clean up in one call. Use instead of carrying network-monitor state across model turns.",
     "inputSchema": {
       "additionalProperties": false,
@@ -466,8 +466,8 @@
     }
   },
   {
-    "name": "browser.open",
-    "description": "Open one URL in an owned background tab for interaction and return its targetId with the first observation (a11y refs by default; observe takes browser.observe's options, e.g. {mode:\"text\"}), so act next without observing. observe:false returns as soon as loading starts. Close it with close:true on its last observe/act/click/fill/press.",
+    "name": "browser_open",
+    "description": "Open one URL in an owned background tab for interaction and return its targetId with the first observation (a11y refs by default; observe takes browser_observe's options, e.g. {mode:\"text\"}), so act next without observing. observe:false returns as soon as loading starts. Close it with close:true on its last observe/act/click/fill/press.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -562,8 +562,8 @@
     }
   },
   {
-    "name": "browser.attach",
-    "description": "Make a tab that is already open (the user's, or one a page opened) a target, by tabId from tabs_context, and return its targetId with the first observation, like browser.open. Then observe/act/click/fill/press work on it. bro never closes an attached tab: close:true or browser.close releases the target and leaves the tab open.",
+    "name": "browser_attach",
+    "description": "Make a tab that is already open (the user's, or one a page opened) a target, by tabId from tabs_context, and return its targetId with the first observation, like browser_open. Then observe/act/click/fill/press work on it. bro never closes an attached tab: close:true or browser_close releases the target and leaves the tab open.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -644,14 +644,14 @@
     }
   },
   {
-    "name": "browser.observe",
+    "name": "browser_observe",
     "description": "Read a target. Read content with mode text; use a11y (default) only to find short refs (e.g. kqx12) to act on, across frames and Shadow DOM. Scope with refId; bound with filter/depth/maxChars; continue truncated output with cursor. Refs survive rereads, not navigation.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
         "close": {
           "default": false,
-          "description": "Close the target once this call succeeds, instead of a separate browser.close.",
+          "description": "Close the target once this call succeeds, instead of a separate browser_close.",
           "type": "boolean"
         },
         "compact": {
@@ -699,7 +699,7 @@
           "type": "string"
         },
         "targetId": {
-          "description": "From browser.open. Defaults to the target this session last opened or used.",
+          "description": "From browser_open. Defaults to the target this session last opened or used.",
           "minLength": 1,
           "type": "string"
         }
@@ -712,14 +712,14 @@
     }
   },
   {
-    "name": "browser.click",
+    "name": "browser_click",
     "description": "Click an element by refId (from observe or a change report) or name (role optional). Waits for the page to settle and reports what visibly changed; a menu or dialog it opens lists its controls' refs, so click those next without observing. \"no visible change\" means it likely missed. targetId defaults to the target this session last used.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
         "close": {
           "default": false,
-          "description": "Close the target once this call succeeds, instead of a separate browser.close.",
+          "description": "Close the target once this call succeeds, instead of a separate browser_close.",
           "type": "boolean"
         },
         "name": {
@@ -738,7 +738,7 @@
           "type": "string"
         },
         "targetId": {
-          "description": "From browser.open. Defaults to the target this session last opened or used.",
+          "description": "From browser_open. Defaults to the target this session last opened or used.",
           "minLength": 1,
           "type": "string"
         }
@@ -751,14 +751,14 @@
     }
   },
   {
-    "name": "browser.fill",
+    "name": "browser_fill",
     "description": "Set a text field, select, custom dropdown, or date/time input by refId or name (role optional); date inputs take ISO values such as 2026-12-15. Reports what visibly changed. targetId defaults to the target this session last used.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
         "close": {
           "default": false,
-          "description": "Close the target once this call succeeds, instead of a separate browser.close.",
+          "description": "Close the target once this call succeeds, instead of a separate browser_close.",
           "type": "boolean"
         },
         "name": {
@@ -777,7 +777,7 @@
           "type": "string"
         },
         "targetId": {
-          "description": "From browser.open. Defaults to the target this session last opened or used.",
+          "description": "From browser_open. Defaults to the target this session last opened or used.",
           "minLength": 1,
           "type": "string"
         },
@@ -797,14 +797,14 @@
     }
   },
   {
-    "name": "browser.press",
+    "name": "browser_press",
     "description": "Press a key such as Escape (closes most menus, dialogs and pickers), Enter, Tab or ArrowDown. Goes to the focused element, or focuses refId or name first. Reports what visibly changed. targetId defaults to the target this session last used.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
         "close": {
           "default": false,
-          "description": "Close the target once this call succeeds, instead of a separate browser.close.",
+          "description": "Close the target once this call succeeds, instead of a separate browser_close.",
           "type": "boolean"
         },
         "key": {
@@ -828,7 +828,7 @@
           "type": "string"
         },
         "targetId": {
-          "description": "From browser.open. Defaults to the target this session last opened or used.",
+          "description": "From browser_open. Defaults to the target this session last opened or used.",
           "minLength": 1,
           "type": "string"
         }
@@ -844,14 +844,14 @@
     }
   },
   {
-    "name": "browser.act",
+    "name": "browser_act",
     "description": "Run 1–32 ordered steps on a target: navigate, evaluate, wait, observe, and click/fill/select/check/press/scroll/upload. Target elements by refId, or by name with optional role (e.g. {type:click, role:menuitem, name:\"Read and write\"}), which resolves when the step runs and survives re-renders. Each click/fill/select/check waits for the page to settle and reports what visibly changed (opened/closed dialogs and menus, alerts, new text, navigation, including a form post it started); a click that opens a menu or dialog lists refs for its controls, so act on them without observing. \"no visible change\" means it likely missed. So chain the next steps directly: no delays and no evaluate to read the page back. Use wait only for content that arrives later. No steps with close:true just closes the target. All steps validate before any effect; the first failure stops the rest. Prefer these trusted actions over evaluate, whose synthetic events frameworks like React can ignore. Covered clicks fail and name the covering element; check sets a native radio/checkbox without a pointer click. scroll moves the ref's nearest scrollable container, else the page. Native dialogs are answered as they open and reported: alerts accepted, confirm/prompt cancelled unless a dialog step before the action says accept. upload gives absolute local paths to the control a user clicks to pick files (or its file input), so a page that takes one file per form post is one call of upload/fill/click steps per file.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
         "close": {
           "default": false,
-          "description": "Close the target once this call succeeds, instead of a separate browser.close.",
+          "description": "Close the target once this call succeeds, instead of a separate browser_close.",
           "type": "boolean"
         },
         "steps": {
@@ -1259,7 +1259,7 @@
           "type": "array"
         },
         "targetId": {
-          "description": "From browser.open. Defaults to the target this session last opened or used.",
+          "description": "From browser_open. Defaults to the target this session last opened or used.",
           "minLength": 1,
           "type": "string"
         }
@@ -1275,13 +1275,13 @@
     }
   },
   {
-    "name": "browser.close",
+    "name": "browser_close",
     "description": "Close an owned target's tab and release its server state; an attached target is released and its tab stays open. close:true on the target's last call does this without a separate turn. Does not close unrelated tabs. Failed cleanup remains available for an explicit retry.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
         "targetId": {
-          "description": "From browser.open. Defaults to the target this session last opened or used.",
+          "description": "From browser_open. Defaults to the target this session last opened or used.",
           "minLength": 1,
           "type": "string"
         }
@@ -1294,14 +1294,14 @@
     }
   },
   {
-    "name": "browser.watch",
+    "name": "browser_watch",
     "description": "Watch a target's page for a change without polling by hand. Start (target + one condition) returns a watchId; read with watchId and cursor long-polls for events since the cursor; stop with stop:true; list:true lists watches. Text conditions (text/textGone/pattern/state) end the watch when met; change and count stream every change. The watch survives re-renders and navigation, ends on its maxDurationMs, a closed or discarded tab, or a lost browser, and every read reports the tab's state (live, frozen, unresponsive, disconnected). For a background task, run `bro watch '<start JSON>'` instead: it prints one JSON line per event and exits when the watch ends; with --once it exits after one change, and `bro watch --id W --cursor N --once` resumes.",
     "inputSchema": {
       "additionalProperties": false,
       "type": "object",
       "properties": {
         "targetId": {
-          "description": "Start: from browser.open or browser.attach. Defaults to the target this session last opened or used.",
+          "description": "Start: from browser_open or browser_attach. Defaults to the target this session last opened or used.",
           "minLength": 1,
           "type": "string"
         },
@@ -1311,7 +1311,7 @@
           "type": "string"
         },
         "frameId": {
-          "description": "Start: watch inside this frame (a frame ID from browser.observe), e.g. a support chat in a cross-site iframe. A ref already names its frame.",
+          "description": "Start: watch inside this frame (a frame ID from browser_observe), e.g. a support chat in a cross-site iframe. A ref already names its frame.",
           "minLength": 1,
           "type": "string"
         },
@@ -1579,7 +1579,7 @@
           "type": "integer"
         },
         "refId": {
-          "description": "Ref from browser.observe; targets click, hover and scroll actions instead of coordinate.",
+          "description": "Ref from browser_observe; targets click, hover and scroll actions instead of coordinate.",
           "minLength": 1,
           "type": "string"
         },

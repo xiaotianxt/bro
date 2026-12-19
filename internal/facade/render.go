@@ -12,7 +12,7 @@ func str(v any) string {
 	return s
 }
 
-// RenderAct is the model-facing text for a browser.act result: the failure
+// RenderAct is the model-facing text for a browser_act result: the failure
 // first (it survives error truncation), then the target, then one line per
 // completed step.
 func RenderAct(value map[string]any) string {
@@ -220,7 +220,7 @@ func scrollLine(refID string, result any) string {
 	return line
 }
 
-// RenderObserve is the model-facing text for a browser.observe result.
+// RenderObserve is the model-facing text for a browser_observe result.
 func RenderObserve(value map[string]any) string {
 	return plain(value["content"]) + closedLine(value)
 }
@@ -233,7 +233,7 @@ func closedLine(value map[string]any) string {
 		return "\nreleased " + plain(value["targetId"]) + "; its tab stays open"
 	}
 	if msg, ok := value["closeError"].(string); ok {
-		return "\nclose failed: " + msg + "; retry with browser.close"
+		return "\nclose failed: " + msg + "; retry with browser_close"
 	}
 	return ""
 }

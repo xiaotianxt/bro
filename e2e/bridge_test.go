@@ -147,6 +147,16 @@ func TestForwardedToolsMapExtensionResultsAndErrors(t *testing.T) {
 
 	isErrorWith(t, c.Call("tabs_context", j(`{"browserId":"missing"}`)), "Browser missing not found")
 	isErrorWith(t, c.Call("no_such_tool", j(`{}`)), "Unknown tool: no_such_tool")
+	isErrorWith(t, c.Call("no.such.tool", j(`{}`)), "Unknown tool: no.such.tool")
+}
+
+// Callers written against releases up to 2.4.1 still use dotted names.
+func TestDottedToolNamesStillRoute(t *testing.T) {
+	s := startServer(t)
+	c := s.client(t)
+	isErrorWith(t, c.Call("browser.observe", j(`{}`)), "targetId is required")
+	isErrorWith(t, c.Call("browser.batch.extract", j(`{}`)), "browser_batch_extract requires urls or inputs")
+	isErrorWith(t, c.Call("tabs.context", j(`{}`)), "Unknown tool: tabs.context")
 }
 
 func TestRepliesMustComeFromTheConnectionThatGotTheCall(t *testing.T) {
