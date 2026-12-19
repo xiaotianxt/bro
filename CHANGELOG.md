@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.5.1
+
+- `browser_watch` no longer reports a `navigated` event back to an old URL,
+  or quietly marks a lost target as found again, when a page push overtakes
+  an earlier probe reply. The extension now stamps each probe reply and push
+  with the page time it read the URL and target, and bro applies only the
+  newest state. An older extension that sends no time keeps the arrival
+  order, as before.
+- A watch whose first probe failed no longer misses a condition the page
+  reported in the meantime.
+
 ## 2.5.0
 
 - Tool names no longer contain dots: `browser.open` is now `browser_open`,
