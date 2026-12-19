@@ -239,8 +239,9 @@ async function cleanupBrowserState(runtime: RuntimeState): Promise<string[]> {
   const failures: string[] = [];
   // Serialize shared tab/group cleanup. Each call has a bounded timeout; report
   // errors rather than silently presenting a failed finalization as success.
-  // Call close by the name this server lists; servers up to 2.4.1 list browser.close.
-  const closeTool = runtime.catalog?.find((tool) => isBroTool(tool.upstream.name, "browser_close"))?.upstream.name ?? "browser_close";
+  // Call close by the name this server lists. Without a catalog, use the dotted
+  // name: servers up to 2.4.1 know only it, and later ones still resolve it.
+  const closeTool = runtime.catalog?.find((tool) => isBroTool(tool.upstream.name, "browser_close"))?.upstream.name ?? "browser.close";
   for (const id of runtime.activeTargets) {
     try {
       const result = await runtime.client.callTool(closeTool, { targetId: id }, undefined, CLEANUP_TIMEOUT_MS);
