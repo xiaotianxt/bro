@@ -253,7 +253,6 @@ type watch struct {
 	url        string
 	last       *watchValue
 	lost       bool
-	lostError  string
 	// resolveFailed is when re-resolving a lost node target last failed.
 	resolveFailed time.Time
 	// trouble is the failing probe state (unresponsive, disconnected, error)
@@ -422,9 +421,13 @@ func (w *watch) setTrouble(state, message string, now time.Time) {
 	}
 }
 
-// probe runs one probe and applies its result. A probe failure is not
-// returned: it becomes the watch's state, and its end once it persists.
-func (w *watch) probe(ctx context.Context) {
+// probe runs one probe and applies its result. A probe failure becomes the
+// watch's state, and its end once it persists. It returns what this probe
+// alone says about the start: why the page rejected the probe, or that the
+// node target is missing, and "" otherwise. startWatch must use it rather
+// than read the watch's state afterwards, which a push can change between
+// this probe's unlock and the next lock.
+func (w *watch) probe(ctx context.Context) (failure string) {
 	w.mu.Lock()
 	target := w.target
 	// The page re-resolves only when its pinned node is gone; a resolve that
@@ -443,35 +446,41 @@ func (w *watch) probe(ctx context.Context) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.ended() || ctx.Err() != nil {
-		return
+		return ""
 	}
 	switch {
 	case timedOut:
 		w.setTrouble("unresponsive", fmt.Sprintf("tab %d did not answer a probe within %v", w.tabID, watchProbeBound), now)
-		return
+		return ""
 	case err != nil:
 		if errors.Is(err, bridge.ErrNoBrowser) || errors.Is(err, bridge.ErrDisconnected) || errors.As(err, new(bridge.UnknownBrowserError)) {
 			w.setTrouble("disconnected", bridge.Describe(err), now)
-		} else {
-			w.setTrouble("error", bridge.Describe(err), now)
+			return ""
 		}
-		return
+		w.setTrouble("error", bridge.Describe(err), now)
+		return bridge.Describe(err)
 	}
 	if msg, failed := toolErrorMessage(r); failed {
 		if strings.Contains(msg, "browser extension disconnected") {
 			w.setTrouble("disconnected", msg, now)
-		} else {
-			w.setTrouble("error", strings.TrimPrefix(msg, "Error: "), now)
+			return ""
 		}
-		return
+		msg = strings.TrimPrefix(msg, "Error: ")
+		w.setTrouble("error", msg, now)
+		return msg
 	}
 	var p probeResult
 	if err := json.Unmarshal([]byte(textOf(decode(r.Result))), &p); err != nil {
-		w.setTrouble("error", "unreadable watch probe result: "+err.Error(), now)
-		return
+		msg := "unreadable watch probe result: " + err.Error()
+		w.setTrouble("error", msg, now)
+		return msg
 	}
 	w.probedAt = now
 	w.apply(p, target, now)
+	if target.kind() == "node" && p.TargetLost {
+		return "watch target not found: " + p.ResolveError
+	}
+	return ""
 }
 
 // push applies a value the page sent between probes.
@@ -532,7 +541,6 @@ func (w *watch) apply(p probeResult, target watchTarget, now time.Time) {
 		w.resolveFailed = now
 	}
 	if target.kind() == "node" {
-		w.lostError = p.ResolveError
 		if p.TargetLost != w.lost {
 			w.lost = p.TargetLost
 			// The first probe has no earlier state to differ from; a start
@@ -945,15 +953,8 @@ func (f *Facade) startWatch(ctx context.Context, a watchArgs) (map[string]any, e
 	f.watches.mu.Lock()
 	f.watches.watches[w.id] = w
 	f.watches.mu.Unlock()
-	w.probe(runCtx)
-	w.mu.Lock()
-	failed := w.trouble == "error" || w.lost
-	message := w.troubleError
-	if w.lost {
-		message = "watch target not found: " + w.lostError
-	}
-	w.mu.Unlock()
-	if failed {
+	// A lost push after this probe only pokes the run loop to re-pin.
+	if message := w.probe(runCtx); message != "" {
 		f.watches.mu.Lock()
 		delete(f.watches.watches, w.id)
 		f.watches.mu.Unlock()

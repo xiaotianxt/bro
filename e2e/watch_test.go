@@ -349,7 +349,12 @@ func mustJSON(v any) string {
 // code; it fails the test when the command prints no line.
 func (s *Server) runWatchCLI(t *testing.T, args ...string) ([]map[string]any, int) {
 	t.Helper()
-	lines, code, stderr := s.runCLI(t, args...)
+	return watchLines(t, s.execCLI(args...))
+}
+
+func watchLines(t *testing.T, r *cliRun) ([]map[string]any, int) {
+	t.Helper()
+	lines, code, stderr := cliLines(t, r)
 	if len(lines) == 0 {
 		t.Fatalf("bro watch printed nothing (exit %d): %s", code, stderr)
 	}
@@ -358,22 +363,40 @@ func (s *Server) runWatchCLI(t *testing.T, args ...string) ([]map[string]any, in
 
 func (s *Server) runCLI(t *testing.T, args ...string) ([]map[string]any, int, string) {
 	t.Helper()
+	return cliLines(t, s.execCLI(args...))
+}
+
+// cliRun is one finished `bro watch` process.
+type cliRun struct {
+	stdout, stderr bytes.Buffer
+	err            error
+}
+
+// execCLI runs `bro watch` against s. It does not touch the test, so it can
+// run off the test goroutine; cliLines checks its output on the test's.
+func (s *Server) execCLI(args ...string) *cliRun {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, broBin, append(append([]string{"watch"}, args...), "--port", fmt.Sprint(s.Port))...)
 	cmd.Env = append(os.Environ(), "HOME="+s.Home, "NO_COLOR=1")
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	err := cmd.Run()
+	r := &cliRun{}
+	cmd.Stdout, cmd.Stderr = &r.stdout, &r.stderr
+	r.err = cmd.Run()
+	return r
+}
+
+func cliLines(t *testing.T, r *cliRun) ([]map[string]any, int, string) {
+	t.Helper()
 	code := 0
 	var exit *exec.ExitError
-	if errors.As(err, &exit) {
+	if errors.As(r.err, &exit) {
 		code = exit.ExitCode()
-	} else if err != nil {
-		t.Fatalf("bro watch: %v\n%s", err, stderr.String())
+	} else if r.err != nil {
+		t.Fatalf("bro watch: %v\n%s", r.err, r.stderr.String())
 	}
+	stdout, stderr := &r.stdout, &r.stderr
 	var lines []map[string]any
-	sc := bufio.NewScanner(&stdout)
+	sc := bufio.NewScanner(stdout)
 	for sc.Scan() {
 		var line map[string]any
 		if err := json.Unmarshal(sc.Bytes(), &line); err != nil {
@@ -665,21 +688,52 @@ var pushShapes = []struct {
 	},
 }
 
+// probedWatchID waits for the fake extension to receive the watch's first
+// probe and returns its watch id.
+func probedWatchID(t *testing.T, p *prober) string {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if args := p.probeArgs(); len(args) > 0 {
+			if id, _ := args[0]["watchId"].(string); id != "" {
+				return id
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the watch never probed: %v", p.probeArgs())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// awaitFirstProbe waits until the server has applied the watch's first probe
+// reply. Receiving the probe is not enough: a push that reaches the server
+// before the reply finds no URL or target state to differ from, so it cannot
+// report a navigation or a lost target.
+func awaitFirstProbe(t *testing.T, c *Client, p *prober) {
+	t.Helper()
+	id := probedWatchID(t, p)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		r := c.Call("browser_watch", j(`{"watchId":%q,"cursor":0,"waitMs":0}`, id))
+		if r.IsError {
+			t.Fatalf("read failed: %s", r.Text)
+		}
+		if r.Get("tab", "probedMsAgo") != nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the server never applied the first probe: %s", r.Text)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 // pushAll sends a shape's pushes once the watch has probed, and returns when
 // the last one was sent.
 func pushAll(t *testing.T, ext *Ext, p *prober, pushes []pushStep) time.Time {
 	t.Helper()
-	var watchID string
-	deadline := time.Now().Add(5 * time.Second)
-	for watchID == "" {
-		if args := p.probeArgs(); len(args) > 0 {
-			watchID, _ = args[0]["watchId"].(string)
-		} else if time.Now().After(deadline) {
-			t.Fatalf("the watch never probed: %v", p.probeArgs())
-		} else {
-			time.Sleep(10 * time.Millisecond)
-		}
-	}
+	watchID := probedWatchID(t, p)
 	for _, push := range pushes {
 		id, tab := watchID, int64(42)
 		if push.watchID != "" {
@@ -741,13 +795,17 @@ func TestWatchPushContract(t *testing.T) {
 			c := s.client(t)
 			target := openBlank(t, c, ext)
 			p := probeWith(t, ext, shape.steps)
-			done := make(chan []map[string]any)
+			// Buffered, so a failure below does not leave the command's
+			// goroutine blocked on the send.
+			done := make(chan *cliRun, 1)
 			go func() {
-				lines, _ := s.runWatchCLI(t, fmt.Sprintf(`{"targetId":%q,"intervalMs":60000,%s}`, target, shape.start))
-				done <- lines
+				done <- s.execCLI(fmt.Sprintf(`{"targetId":%q,"intervalMs":60000,%s}`, target, shape.start))
 			}()
+			// The CLI starts the watch in another process, so unlike the
+			// mcp read above nothing here has seen the start return.
+			awaitFirstProbe(t, c, p)
 			pushed := pushAll(t, ext, p, shape.pushes)
-			lines := <-done
+			lines, _ := watchLines(t, <-done)
 			check(t, lines, lines[len(lines)-1]["reason"], pushed)
 		})
 		if shape.wait == "" {
@@ -797,4 +855,54 @@ func TestWatchPushDuringFirstProbe(t *testing.T) {
 		t.Fatalf("the pushed change took %v: the push sent during the first probe was dropped", took)
 	}
 	checkEvents(t, eventsOf(r.Structured), []string{"met", "end"})
+}
+
+// A node target lost right after the first probe is a change, not a failed
+// start: the push pokes the run loop, whose probe re-pins the node. startWatch
+// used to re-read the watch's state after the probe unlocked it, so a
+// targetLost push in that gap failed the start with "watch target not found".
+// The gap is an unlock and an immediate relock on one goroutine, too narrow
+// to hit from here, so this test pins the contract rather than reproducing
+// that race. The fake extension sends the push right behind its first reply;
+// whether the push is applied before or after the reply decides which target
+// events appear, so the test asserts only the start and the end.
+func TestWatchTargetLostRightAfterFirstProbe(t *testing.T) {
+	s := startServer(t)
+	ext := s.connectExt(t, "a")
+	c := s.client(t)
+	target := openBlank(t, c, ext)
+	resolved := map[string]any{"role": "status", "name": "Job 1"}
+	quit := make(chan struct{})
+	t.Cleanup(func() { close(quit) })
+	go func() {
+		probes := 0
+		for {
+			var call ToolCall
+			select {
+			case call = <-ext.calls:
+			case <-quit:
+				return
+			}
+			if call.Args["op"] == "stop" {
+				_ = replyJSON(ext, call, map[string]any{"tab": "live"})
+				continue
+			}
+			probes++
+			if probes > 1 {
+				_ = replyJSON(ext, call, map[string]any{"tab": "live", "url": "https://a.test", "records": []any{rec(true, "Job 1 Done")}, "resolved": resolved})
+				continue
+			}
+			_ = replyJSON(ext, call, map[string]any{"tab": "live", "url": "https://a.test", "records": []any{rec(false, "")}, "resolved": resolved})
+			_ = ext.send(map[string]any{"type": "watch_event", "watchId": call.Args["watchId"], "tabId": 42,
+				"result": map[string]any{"tab": "live", "url": "https://a.test", "records": []any{}, "targetLost": true}})
+		}
+	}()
+	r := c.Call("browser_watch", j(`{"targetId":%q,"intervalMs":60000,"refId":"r7","text":"Done"}`, target))
+	if r.IsError {
+		t.Fatalf("start failed: %s", r.Text)
+	}
+	for r.Get("active") == true {
+		r = c.Call("browser_watch", j(`{"watchId":%q,"cursor":%v,"waitMs":5000}`, r.Str("watchId"), r.Get("cursor")))
+	}
+	equalJSON(t, r.Get("reason"), `"met"`)
 }
