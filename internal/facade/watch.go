@@ -259,7 +259,10 @@ type watch struct {
 	// baselined is set once a live probe reply has given the URL and target
 	// state that later results differ from. stateAt is the page time of the
 	// state applied last: a probe reply and a push can be applied in either
-	// order, so an older result leaves URL and target state alone.
+	// order, so an older result leaves URL and target state alone. Like
+	// observe, this trusts the page's wall clock: if it steps backwards, URL
+	// and target state stay as they are until page time passes stateAt
+	// again. Results from the same millisecond apply in arrival order.
 	baselined bool
 	stateAt   int64
 	// early is the newest URL and target state a push gave before the

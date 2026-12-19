@@ -21,8 +21,10 @@ vi.mock('../tools/accessibility.js', () => ({
   describeNode: vi.fn(async () => ({ role: 'status', name: 'Job 1' })),
 }))
 
+// at is the page time the latch read url and targetLost at; the server
+// orders a probe reply and a push by it.
 const page = (overrides: object = {}) => [
-  { result: { installed: false, url: 'https://a.test', records: [], dropped: 0, targetLost: false, ...overrides } },
+  { result: { at: 100, installed: false, url: 'https://a.test', records: [], dropped: 0, targetLost: false, ...overrides } },
 ]
 
 beforeEach(() => {
@@ -71,10 +73,10 @@ describe('watch probe', () => {
   it('evaluates in the main frame of the extension world', async () => {
     const { probe } = await import('../watch.js')
     vi.mocked(chrome.scripting.executeScript).mockResolvedValue(
-      page({ installed: true, records: [{ at: 1, met: false }] }) as never,
+      page({ at: 11, installed: true, records: [{ at: 1, met: false }] }) as never,
     )
     const result = await probe(1, cmd())
-    expect(result).toEqual({ tab: 'live', url: 'https://a.test', installed: true, records: [{ at: 1, met: false }] })
+    expect(result).toEqual({ tab: 'live', at: 11, url: 'https://a.test', installed: true, records: [{ at: 1, met: false }] })
     const call = vi.mocked(chrome.scripting.executeScript).mock.calls[0]![0] as unknown as {
       target: unknown
       world: string
@@ -89,13 +91,15 @@ describe('watch probe', () => {
     const a11y = await import('../tools/accessibility.js')
     const { probe } = await import('../watch.js')
     vi.mocked(chrome.scripting.executeScript)
-      .mockResolvedValueOnce(page({ targetLost: true, records: [{ at: 1, met: false }] }) as never)
-      .mockResolvedValueOnce(page({ records: [{ at: 2, met: true, snippet: 'Done' }] }) as never)
+      .mockResolvedValueOnce(page({ at: 1, targetLost: true, records: [{ at: 1, met: false }] }) as never)
+      .mockResolvedValueOnce(page({ at: 2, records: [{ at: 2, met: true, snippet: 'Done' }] }) as never)
     const result = await probe(1, cmd({ kind: 'node', role: 'status', name: 'Job 1' }, true))
     // A probe is not an action: it may not force the frame an AX query needs.
     expect(a11y.resolveNamed).toHaveBeenCalledWith(1, 'status', 'Job 1', undefined, undefined, false)
     expect(a11y.withRef).toHaveBeenCalledWith(1, 'r9', expect.any(Function), ['__bro_watch_pin_w1'])
     expect(result.targetLost).toBe(false)
+    // The URL and target state come from the read after the pin, with its time.
+    expect(result.at).toBe(2)
     expect(result.resolved).toEqual({ role: 'status', name: 'Job 1' })
     expect(result.records).toEqual([{ at: 1, met: false }, { at: 2, met: true, snippet: 'Done' }])
   })
@@ -177,7 +181,7 @@ describe('watch push', () => {
   const push = async (sender: Partial<chrome.runtime.MessageSender>, watchId = 'w1') => {
     const reply = vi.fn()
     listener<OnMessage>(chrome.runtime.onMessage)(
-      { type: 'BRO_WATCH_PUSH', watchId, result: { tab: 'live', url: 'https://a.test', records: [{ at: 3, met: true }] } },
+      { type: 'BRO_WATCH_PUSH', watchId, result: { tab: 'live', at: 3, url: 'https://a.test', records: [{ at: 3, met: true }] } },
       { id: 'bro', ...sender } as chrome.runtime.MessageSender,
       reply,
     )
@@ -189,7 +193,7 @@ describe('watch push', () => {
     await probe(1, cmd())
     expect(await push({ tab: { id: 1 } as chrome.tabs.Tab, frameId: 0 })).toEqual({ delivered: true })
     expect(sent).toEqual([
-      { type: 'watch_event', watchId: 'w1', tabId: 1, result: { tab: 'live', url: 'https://a.test', records: [{ at: 3, met: true }] } },
+      { type: 'watch_event', watchId: 'w1', tabId: 1, result: { tab: 'live', at: 3, url: 'https://a.test', records: [{ at: 3, met: true }] } },
     ])
   })
 
@@ -220,7 +224,7 @@ describe('watch push', () => {
     await probe(1, cmd({ kind: 'page', frameId: 'CHAT', scriptFrame: 7 }))
     const script = vi.mocked(chrome.scripting.executeScript)
     script.mockClear()
-    script.mockResolvedValue(page({ installed: true, url: 'https://chat.test/next', records: [{ at: 5, met: false }] }) as never)
+    script.mockResolvedValue(page({ at: 5, installed: true, url: 'https://chat.test/next', records: [{ at: 5, met: false }] }) as never)
     const loaded = listener<(d: { tabId: number; frameId: number }) => void>(chrome.webNavigation.onDOMContentLoaded)
     loaded({ tabId: 1, frameId: 0 })
     loaded({ tabId: 2, frameId: 7 })
@@ -228,7 +232,7 @@ describe('watch push', () => {
     loaded({ tabId: 1, frameId: 7 })
     await vi.waitFor(() => expect(sent).toHaveLength(1))
     expect((script.mock.calls[0]![0] as unknown as { target: unknown }).target).toEqual({ tabId: 1, frameIds: [7] })
-    expect(sent[0]).toMatchObject({ type: 'watch_event', watchId: 'w1', tabId: 1, result: { tab: 'live', url: 'https://chat.test/next', installed: true } })
+    expect(sent[0]).toMatchObject({ type: 'watch_event', watchId: 'w1', tabId: 1, result: { tab: 'live', at: 5, url: 'https://chat.test/next', installed: true } })
   })
 
   it('pushes a closed tab once', async () => {
