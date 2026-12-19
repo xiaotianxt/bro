@@ -253,6 +253,14 @@ type watch struct {
 	url        string
 	last       *watchValue
 	lost       bool
+	// baselined is set once a probe has applied the URL and target state
+	// that later values differ from. A push before then waits in early, and
+	// the first probe applies it right after its own reply.
+	baselined bool
+	early     []probeResult
+	// pushes counts applied pushes. A probe that sees it change while in
+	// flight is older than that push for the URL and target state.
+	pushes int64
 	// resolveFailed is when re-resolving a lost node target last failed.
 	resolveFailed time.Time
 	// trouble is the failing probe state (unresponsive, disconnected, error)
@@ -433,6 +441,7 @@ func (w *watch) probe(ctx context.Context) (failure string) {
 	// The page re-resolves only when its pinned node is gone; a resolve that
 	// failed (an AX tree read costs seconds on a large page) waits a backoff.
 	resolve := target.kind() == "node" && time.Since(w.resolveFailed) >= watchResolveBackoff
+	pushes := w.pushes
 	w.mu.Unlock()
 	args := map[string]any{
 		"watchId": w.id, "op": "probe", "resolve": resolve,
@@ -476,21 +485,44 @@ func (w *watch) probe(ctx context.Context) (failure string) {
 		return msg
 	}
 	w.probedAt = now
-	w.apply(p, target, now)
+	w.apply(p, target, now, w.pushes == pushes)
+	if !w.baselined {
+		w.baselined = true
+		for _, e := range w.early {
+			if w.ended() {
+				break
+			}
+			w.applyPush(e)
+		}
+		w.early = nil
+	}
 	if target.kind() == "node" && p.TargetLost {
 		return "watch target not found: " + p.ResolveError
 	}
 	return ""
 }
 
-// push applies a value the page sent between probes.
+// push applies a value the page sent between probes. Before the first probe
+// has applied, a navigation or lost node has nothing to differ from, so the
+// push waits for it; a closed or discarded tab ends the watch either way.
 func (w *watch) push(p probeResult) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.ended() {
 		return
 	}
-	w.apply(p, w.target, time.Now())
+	if !w.baselined && p.Tab != "closed" && p.Tab != "discarded" {
+		w.early = append(w.early, p)
+		return
+	}
+	w.applyPush(p)
+}
+
+// applyPush applies a pushed value; a lost node target pokes the run loop,
+// whose probe re-resolves it. Caller holds mu.
+func (w *watch) applyPush(p probeResult) {
+	w.pushes++
+	w.apply(p, w.target, time.Now(), true)
 	if w.lost {
 		select {
 		case w.poke <- struct{}{}:
@@ -500,8 +532,11 @@ func (w *watch) push(p probeResult) {
 }
 
 // apply turns a probe or push result into state and events. target is the
-// target the result was evaluated for. Caller holds mu.
-func (w *watch) apply(p probeResult, target watchTarget, now time.Time) {
+// target the result was evaluated for. fresh is false for a probe reply that
+// a push overtook: the push is the newer URL and target state, so the reply
+// must not move them back. Its records still count, ordered by their own
+// time in observe. Caller holds mu.
+func (w *watch) apply(p probeResult, target watchTarget, now time.Time, fresh bool) {
 	w.pageChecks += p.Checks
 	recovered := w.troubleShown
 	w.trouble, w.troubleError, w.troubleShown = "", "", false
@@ -525,10 +560,12 @@ func (w *watch) apply(p probeResult, target watchTarget, now time.Time) {
 		w.emit(WatchEvent{Type: "tab", State: "live"})
 	}
 	w.tab = "live"
-	if w.url != "" && p.URL != w.url {
-		w.emit(WatchEvent{Type: "navigated", URL: p.URL})
+	if fresh {
+		if w.baselined && p.URL != w.url {
+			w.emit(WatchEvent{Type: "navigated", URL: p.URL})
+		}
+		w.url = p.URL
 	}
-	w.url = p.URL
 	w.missed += p.Dropped
 	if p.Frame != nil {
 		w.target.frameID = p.Frame.FrameID
@@ -540,13 +577,13 @@ func (w *watch) apply(p probeResult, target watchTarget, now time.Time) {
 	if p.ResolveError != "" {
 		w.resolveFailed = now
 	}
-	if target.kind() == "node" {
+	if target.kind() == "node" && fresh {
 		if p.TargetLost != w.lost {
 			w.lost = p.TargetLost
 			// The first probe has no earlier state to differ from; a start
 			// whose target is missing fails instead.
 			switch {
-			case w.last == nil:
+			case !w.baselined:
 			case w.lost:
 				w.emit(WatchEvent{Type: "target", State: "lost", Error: p.ResolveError})
 			default:
