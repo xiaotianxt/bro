@@ -70,6 +70,9 @@ export interface WatchValue {
 
 export interface ProbeResult {
   tab: 'live' | 'frozen' | 'discarded' | 'closed'
+  // The page time url and targetLost were read at. A probe reply and a push
+  // can reach the server in either order; it keeps the newer state.
+  at?: number
   url?: string
   // The latch was (re)created by this probe: its earlier records are gone.
   installed?: boolean
@@ -189,7 +192,7 @@ function latch(cmd: ProbeCommand, limits: { records: number; snippet: number; te
   const lost = (w: Latch) => w.target.kind === 'node' && !w.el?.isConnected
   // Takes what the server has not heard yet.
   const report = (w: Latch) => {
-    const out = { url: location.href, records: w.records.splice(0), dropped: w.dropped, checks: w.checks, targetLost: lost(w) }
+    const out = { at: Date.now(), url: location.href, records: w.records.splice(0), dropped: w.dropped, checks: w.checks, targetLost: lost(w) }
     w.dropped = 0
     w.checks = 0
     w.reportedLost = out.targetLost
@@ -428,7 +431,7 @@ export async function probe(tabId: number, cmd: ProbeCommand & { resolve?: boole
   active.set(cmd.watchId, { tabId, frameId, cmd: { watchId: cmd.watchId, op: 'probe', condition: cmd.condition, target: { ...target, scriptFrame: frameId } } })
   let page = await inPage(tabId, frameId, cmd)
   if (!page) throw new Error('watch probe returned no result from the page')
-  const result: ProbeResult = { tab: 'live', url: page.url, installed: page.installed, records: page.records }
+  const result: ProbeResult = { tab: 'live', at: page.at, url: page.url, installed: page.installed, records: page.records }
   if (page.checks) result.checks = page.checks
   if (located) result.frame = located
   if (page.dropped) result.dropped = page.dropped
@@ -442,6 +445,7 @@ export async function probe(tabId: number, cmd: ProbeCommand & { resolve?: boole
         const pinned = await inPage(tabId, frameId, cmd)
         if (!pinned) throw new Error('watch probe returned no result from the page')
         result.records!.push(...pinned.records)
+        result.at = pinned.at
         result.url = pinned.url
         result.checks = (result.checks ?? 0) + pinned.checks
         page = pinned

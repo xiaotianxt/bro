@@ -186,7 +186,10 @@ type watchValue struct {
 }
 
 type probeResult struct {
-	Tab        string                       `json:"tab"`
+	Tab string `json:"tab"`
+	// At is the page time the URL and target state were read at; 0 from an
+	// extension that predates it.
+	At         int64                        `json:"at"`
 	Checks     int64                        `json:"checks"`
 	URL        string                       `json:"url"`
 	Installed  bool                         `json:"installed"`
@@ -253,14 +256,16 @@ type watch struct {
 	url        string
 	last       *watchValue
 	lost       bool
-	// baselined is set once a probe has applied the URL and target state
-	// that later values differ from. A push before then waits in early, and
-	// the first probe applies it right after its own reply.
+	// baselined is set once a live probe reply has given the URL and target
+	// state that later results differ from. stateAt is the page time of the
+	// state applied last: a probe reply and a push can be applied in either
+	// order, so an older result leaves URL and target state alone.
 	baselined bool
-	early     []probeResult
-	// pushes counts applied pushes. A probe that sees it change while in
-	// flight is older than that push for the URL and target state.
-	pushes int64
+	stateAt   int64
+	// early is the newest URL and target state a push gave before the
+	// baseline. Its values were observed at once; the baseline probe applies
+	// its state after the probe's own, if it is newer.
+	early *probeResult
 	// resolveFailed is when re-resolving a lost node target last failed.
 	resolveFailed time.Time
 	// trouble is the failing probe state (unresponsive, disconnected, error)
@@ -441,7 +446,6 @@ func (w *watch) probe(ctx context.Context) (failure string) {
 	// The page re-resolves only when its pinned node is gone; a resolve that
 	// failed (an AX tree read costs seconds on a large page) waits a backoff.
 	resolve := target.kind() == "node" && time.Since(w.resolveFailed) >= watchResolveBackoff
-	pushes := w.pushes
 	w.mu.Unlock()
 	args := map[string]any{
 		"watchId": w.id, "op": "probe", "resolve": resolve,
@@ -485,44 +489,27 @@ func (w *watch) probe(ctx context.Context) (failure string) {
 		return msg
 	}
 	w.probedAt = now
-	w.apply(p, target, now, w.pushes == pushes)
-	if !w.baselined {
-		w.baselined = true
-		for _, e := range w.early {
-			if w.ended() {
-				break
-			}
-			w.applyPush(e)
-		}
-		w.early = nil
-	}
+	w.apply(p, target, now, false)
 	if target.kind() == "node" && p.TargetLost {
 		return "watch target not found: " + p.ResolveError
 	}
 	return ""
 }
 
-// push applies a value the page sent between probes. Before the first probe
-// has applied, a navigation or lost node has nothing to differ from, so the
-// push waits for it; a closed or discarded tab ends the watch either way.
+// push applies a value the page sent between probes.
 func (w *watch) push(p probeResult) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.ended() {
 		return
 	}
-	if !w.baselined && p.Tab != "closed" && p.Tab != "discarded" {
-		w.early = append(w.early, p)
-		return
-	}
-	w.applyPush(p)
+	w.apply(p, w.target, time.Now(), true)
+	w.pokeIfLost()
 }
 
-// applyPush applies a pushed value; a lost node target pokes the run loop,
-// whose probe re-resolves it. Caller holds mu.
-func (w *watch) applyPush(p probeResult) {
-	w.pushes++
-	w.apply(p, w.target, time.Now(), true)
+// pokeIfLost asks the run loop to probe now when the node target is gone:
+// re-resolving it takes a probe. Caller holds mu.
+func (w *watch) pokeIfLost() {
 	if w.lost {
 		select {
 		case w.poke <- struct{}{}:
@@ -532,11 +519,8 @@ func (w *watch) applyPush(p probeResult) {
 }
 
 // apply turns a probe or push result into state and events. target is the
-// target the result was evaluated for. fresh is false for a probe reply that
-// a push overtook: the push is the newer URL and target state, so the reply
-// must not move them back. Its records still count, ordered by their own
-// time in observe. Caller holds mu.
-func (w *watch) apply(p probeResult, target watchTarget, now time.Time, fresh bool) {
+// target the result was evaluated for; pushed marks a push. Caller holds mu.
+func (w *watch) apply(p probeResult, target watchTarget, now time.Time, pushed bool) {
 	w.pageChecks += p.Checks
 	recovered := w.troubleShown
 	w.trouble, w.troubleError, w.troubleShown = "", "", false
@@ -560,12 +544,6 @@ func (w *watch) apply(p probeResult, target watchTarget, now time.Time, fresh bo
 		w.emit(WatchEvent{Type: "tab", State: "live"})
 	}
 	w.tab = "live"
-	if fresh {
-		if w.baselined && p.URL != w.url {
-			w.emit(WatchEvent{Type: "navigated", URL: p.URL})
-		}
-		w.url = p.URL
-	}
 	w.missed += p.Dropped
 	if p.Frame != nil {
 		w.target.frameID = p.Frame.FrameID
@@ -577,22 +555,58 @@ func (w *watch) apply(p probeResult, target watchTarget, now time.Time, fresh bo
 	if p.ResolveError != "" {
 		w.resolveFailed = now
 	}
-	if target.kind() == "node" && fresh {
-		if p.TargetLost != w.lost {
-			w.lost = p.TargetLost
-			// The first probe has no earlier state to differ from; a start
-			// whose target is missing fails instead.
-			switch {
-			case !w.baselined:
-			case w.lost:
-				w.emit(WatchEvent{Type: "target", State: "lost", Error: p.ResolveError})
-			default:
-				w.emit(WatchEvent{Type: "target", State: "found", Value: w.target.role + " " + jsonText(w.target.name)})
-			}
-		}
-	}
+	w.updateState(p, target, pushed)
 	for _, v := range p.Records {
 		w.observe(v, p.URL)
+	}
+}
+
+// updateState applies a live result's URL and node target state, ordered by
+// the page time each was read at, as observe orders values. A push before
+// the baseline has nothing to differ from, so its state waits in early for
+// the baseline probe. An extension that sends no time is applied in arrival
+// order. Caller holds mu.
+func (w *watch) updateState(p probeResult, target watchTarget, pushed bool) {
+	older := func(at, than int64) bool { return at != 0 && at < than }
+	switch {
+	case !w.baselined && pushed:
+		if w.early == nil || !older(p.At, w.early.At) {
+			w.early = &p
+		}
+	case !w.baselined:
+		w.setState(p, target)
+		w.baselined = true
+		if e := w.early; e != nil {
+			w.early = nil
+			if !older(e.At, w.stateAt) {
+				w.setState(*e, w.target)
+				w.pokeIfLost()
+			}
+		}
+	case !older(p.At, w.stateAt):
+		w.setState(p, target)
+	}
+}
+
+// setState records a result's URL and node target state; once baselined, a
+// difference is an event. The baseline itself is not: a start whose node
+// target is missing fails instead. Caller holds mu.
+func (w *watch) setState(p probeResult, target watchTarget) {
+	if w.baselined && p.URL != w.url {
+		w.emit(WatchEvent{Type: "navigated", URL: p.URL})
+	}
+	w.url = p.URL
+	w.stateAt = max(w.stateAt, p.At)
+	if target.kind() != "node" || p.TargetLost == w.lost {
+		return
+	}
+	w.lost = p.TargetLost
+	switch {
+	case !w.baselined:
+	case w.lost:
+		w.emit(WatchEvent{Type: "target", State: "lost", Error: p.ResolveError})
+	default:
+		w.emit(WatchEvent{Type: "target", State: "found", Value: w.target.role + " " + jsonText(w.target.name)})
 	}
 }
 
