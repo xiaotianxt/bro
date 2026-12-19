@@ -1,5 +1,28 @@
 # Changelog
 
+## 2.5.0
+
+- Tool names no longer contain dots: `browser.open` is now `browser_open`,
+  `browser.batch.flow` is `browser_batch_flow`, and so on for all 14 dotted
+  tools. Some MCP clients, Antigravity among them, accept only
+  `^[a-zA-Z0-9_-]{1,64}$` and silently dropped those tools. Claude Code and
+  Pi already showed the underscore names, so their models see no change.
+  Calls that still use the dotted names keep working.
+- Upgrade the Pi extension together with bro. A Pi extension from 2.4.1 or
+  earlier stops tracking and closing the tabs it opened against this server.
+  The new Pi extension works with servers on either side of the rename and
+  restores tabs that older sessions recorded under dotted names.
+- Restart the bro service after upgrading, so `bro watch` reaches a server
+  that knows `browser_watch`.
+- A click, fill or other action that targets an element by role and name no
+  longer reads the whole accessibility tree first. On a 6,000-row page such a
+  click took about 11 s.
+- In a run of field steps (fill, select, check), each step but the last
+  settles for 50 ms instead of 400 ms when it caused no page change. The last
+  step reports any earlier field the page overwrote.
+- `browser_watch` no longer fails to start when a target-lost push arrives
+  right after its first probe.
+
 ## 2.4.1
 
 - A password manager's in-page prompt (1Password's inline menu or MFA prompt)
