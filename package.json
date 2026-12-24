@@ -20,14 +20,14 @@
     "version:check": "node scripts/version.mjs"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.2"
+    "@modelcontextprotocol/sdk": "^1.32.3"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": ">=0.84.4",
     "typebox": "*"
   },
   "devDependencies": {
-    "typescript": "^7.0.2",
+    "typescript": "^7.1.2",
     "vitest": "^5.1.1"
   }
 }

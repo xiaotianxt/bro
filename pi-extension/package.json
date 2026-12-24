@@ -31,16 +31,16 @@
     "check": "pnpm typecheck && pnpm test"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.2"
+    "@modelcontextprotocol/sdk": "^1.32.3"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": ">=0.84.4",
     "typebox": "*"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
-    "typebox": "1.4.7",
-    "typescript": "^7.0.2",
+    "@types/node": "^26.6.12",
+    "typebox": "1.4.10",
+    "typescript": "^7.1.2",
     "vitest": "^5.1.1"
   }
 }
