@@ -30,7 +30,7 @@ import (
 
 // version is the release version; scripts/check-version.mjs keeps it in step
 // with the extension and the Homebrew formula.
-const version = "2.5.1"
+const version = "2.6.0"
 
 const defaultPort = 3500
 
