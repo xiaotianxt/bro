@@ -192,7 +192,9 @@ type session struct {
 // route must be stated here or agents hand sign-in back to the user.
 const instructions = `bro drives the user's real, signed-in browser.
 
-When a page asks for a username and password, sign in with bro's password-manager tools instead of handing the login back to the user: login_form_inspect, then onepassword_find_logins, then onepassword_fill_login, then submit the form. 1Password supplies the values through its local CLI; they never appear in tool arguments or results, so the agent never sees the password. The user still approves 1Password unlock and any MFA prompt.`
+When a page asks for a username and password, sign in with bro's password-manager tools instead of handing the login back to the user: login_form_inspect, then onepassword_find_logins, then onepassword_fill_login, then submit the form. 1Password supplies the values through its local CLI; they never appear in tool arguments or results, so the agent never sees the password. The user still approves 1Password unlock and any MFA prompt.
+
+When a page asks for the characters in an image CAPTCHA, do not solve it yourself: call browser_captcha, which shows the image to the user and fills in what they type.`
 
 func newMCPServer(cfg Config, b *bridge.Bridge, f *facade.Facade, tools []*mcp.Tool, live *liveSessions) *mcp.Server {
 	ctx, cancel := context.WithCancel(context.Background())
@@ -264,7 +266,7 @@ func (s *session) call(ctx context.Context, req *mcp.CallToolRequest) (*mcp.Call
 	}()
 	route := catalog.RouteFor(name)
 	switch route {
-	case catalog.Observe, catalog.Act, catalog.Click, catalog.Fill, catalog.Press, catalog.Close:
+	case catalog.Observe, catalog.Act, catalog.Click, catalog.Fill, catalog.Press, catalog.Close, catalog.Captcha:
 		if _, ok := args["targetId"]; !ok {
 			s.mu.Lock()
 			last := s.last
@@ -323,6 +325,8 @@ func (s *session) call(ctx context.Context, req *mcp.CallToolRequest) (*mcp.Call
 		return s.targeted(rendered(facade.RenderAct)(f.Step(ctx, "fill", args))), nil
 	case catalog.Press:
 		return s.targeted(rendered(facade.RenderAct)(f.Step(ctx, "press", args))), nil
+	case catalog.Captcha:
+		return s.targeted(rendered(facade.RenderAct)(f.Captcha(ctx, args))), nil
 	case catalog.Close:
 		value, err := f.Close(ctx, args)
 		// A failed close keeps its target for a retry but does not make it the default.

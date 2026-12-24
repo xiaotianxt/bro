@@ -29,7 +29,8 @@ The Go core (`cmd/bro`, `internal/`) owns product policy:
 Packages: `internal/server` (HTTP, `/mcp`, `/ws`, `/health`, `/status`),
 `internal/bridge` (extension WebSocket bridge), `internal/facade` (`browser_*`
 tools), `internal/catalog` (tool list, embedded `tools.json`),
-`internal/credentials` (1Password via `op`), `internal/setup`,
+`internal/credentials` (1Password via `op`), `internal/captcha` (the user's
+CAPTCHA prompt), `internal/setup`,
 `internal/settings`, and `internal/ids`. MCP uses
 `github.com/modelcontextprotocol/go-sdk`; the bridge uses `coder/websocket`.
 
@@ -86,7 +87,8 @@ stored in Pi settings or tool arguments.
 ~/.bro/settings.json
 ```
 
-The settings file contains the local bridge token. It is created with private
+The settings file contains the local bridge token and, optionally, the
+`captchaCommand` the user configured (`docs/captcha.md`). It is created with private
 permissions on Unix systems. Read-only commands never create or chmod it, and
 bro leaves malformed or empty-token settings unchanged so the failure remains
 visible and recoverable.

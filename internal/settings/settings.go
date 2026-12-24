@@ -17,10 +17,13 @@ import (
 type Settings struct {
 	Token string
 	Path  string
+	// CaptchaCommand shows a CAPTCHA image to the user; see internal/captcha.
+	CaptchaCommand []string
 }
 
 type file struct {
-	Token string `json:"token"`
+	Token          string   `json:"token"`
+	CaptchaCommand []string `json:"captchaCommand,omitempty"`
 }
 
 // Dir is ~/.bro, which holds the settings file and bro's installed files.
@@ -83,7 +86,7 @@ func read(path string) (Settings, error) {
 	if strings.TrimSpace(f.Token) == "" {
 		return Settings{}, fmt.Errorf("settings file %s contains an empty token", path)
 	}
-	return Settings{Token: f.Token, Path: path}, nil
+	return Settings{Token: f.Token, Path: path, CaptchaCommand: f.CaptchaCommand}, nil
 }
 
 // create publishes a complete file atomically: concurrent creators link the

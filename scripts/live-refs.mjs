@@ -669,6 +669,13 @@ const fixture = (req, res) => {
     res.end('<!doctype html><title>Console contract</title><script>let pageOwned = 1</script><button onclick="this.textContent=\'PRESSED\'">Press me</button>')
     return
   }
+  if (url.pathname === '/captcha') {
+    // The image has no alt text, as on real pages, and starts below the fold.
+    const field = `<img src="data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="40"><rect width="120" height="40" fill="#00f"/></svg>')}"><input aria-label="Code">`
+    const framed = url.searchParams.has('framed')
+    res.end(`<!doctype html><title>Captcha contract</title><body style="margin:0;background:#f00"><div style="height:1800px"></div>${framed ? `<iframe title="Challenge" style="border:7px solid #0f0;padding:5px;width:300px;height:120px" srcdoc='${field}'></iframe>` : field}<div style="height:900px"></div>`)
+    return
+  }
   if (url.pathname === '/bands') {
     res.end('<!doctype html><title>Screenshot bands</title><style>body{margin:0}</style><div style="height:1500px;background:#f00"></div><div style="height:3000px;background:#00f"></div>')
     return
@@ -1689,6 +1696,31 @@ try {
       return { dpr: probe.dpr, base64Bytes: image.data.length }
     } finally {
       await closeTarget(opened)
+    }
+  })
+  check('CAPTCHA: the user is shown exactly the image, and their answer is filled', async () => {
+    const shown = resolve(output, 'captcha-shown.png')
+    const settings = JSON.parse(await readFile(settingsPath, 'utf8'))
+    await writeFile(settingsPath, JSON.stringify({ ...settings, captchaCommand: ['/bin/sh', '-c', 'cat > "$0" && echo x7Kq', shown] }), { mode: 0o600 })
+    for (const path of ['/captcha', '/captcha?framed']) {
+      const opened = await openTarget(`${rootUrl}${path}`, false)
+      const { tabId, targetId } = opened
+      try {
+        const page = text(await tool('browser_observe', { targetId }))
+        const image = /\[([a-z]{3}\d+)\] image/.exec(page)?.[1]
+        assert.ok(image, `the image has no ref: ${page}`)
+        const result = text(await tool('browser_captcha', { targetId, imageRefId: image, inputRefId: refFor(page, 'textbox', 'Code') }))
+        assert.match(result, /filled/)
+        assert.doesNotMatch(result, /x7Kq/)
+        assert.match(text(await tool('browser_observe', { targetId })), /textbox "Code" value="x7Kq"/)
+        const png = (await readFile(shown)).toString('base64')
+        // Every corner is the image's blue: nothing cut off, nothing around it.
+        const probe = JSON.parse(await evaluate(tabId, `new Promise((ok, fail) => { const img = new Image(); img.onload = () => { const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const g = c.getContext('2d'); g.drawImage(img, 0, 0); const at = (x, y) => [...g.getImageData(x, y, 1, 1).data].slice(0, 3); const r = img.width - 3, b = img.height - 3; ok(JSON.stringify({ size: [img.width / devicePixelRatio, img.height / devicePixelRatio], corners: [at(2, 2), at(r, 2), at(2, b), at(r, b)] })) }; img.onerror = fail; img.src = 'data:image/png;base64,${png}' })`))
+        assert.ok(Math.abs(probe.size[0] - 120) <= 1 && Math.abs(probe.size[1] - 40) <= 1, `image size ${path}: ${JSON.stringify(probe)}`)
+        for (const [r, g, b] of probe.corners) assert.ok(b > 200 && r < 60 && g < 60, `corner ${path}: ${JSON.stringify(probe)}`)
+      } finally {
+        await closeTarget(opened)
+      }
     }
   })
   check('covered options name the overlay; check sets them without a pointer click', async () => {

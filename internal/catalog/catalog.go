@@ -42,6 +42,7 @@ const (
 	Press
 	Close
 	Watch
+	Captcha
 )
 
 var routes = map[string]Route{
@@ -63,6 +64,7 @@ var routes = map[string]Route{
 	"browser_press":           Press,
 	"browser_close":           Close,
 	"browser_watch":           Watch,
+	"browser_captcha":         Captcha,
 	// Tab tools: tabId travels in the envelope.
 	"computer": ForwardTab, "debugger_diagnose": ForwardTab,
 }

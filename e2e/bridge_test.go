@@ -108,7 +108,7 @@ func TestInitializeIdentifiesBro(t *testing.T) {
 func TestInitializeInstructionsNameLoginTools(t *testing.T) {
 	s := startServer(t)
 	got := s.client(t).session.InitializeResult().Instructions
-	for _, name := range []string{"login_form_inspect", "onepassword_find_logins", "onepassword_fill_login"} {
+	for _, name := range []string{"login_form_inspect", "onepassword_find_logins", "onepassword_fill_login", "browser_captcha"} {
 		if !strings.Contains(got, name) {
 			t.Fatalf("instructions do not name %s: %q", name, got)
 		}

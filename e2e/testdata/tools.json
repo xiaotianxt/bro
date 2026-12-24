@@ -764,6 +764,39 @@
     },
     "name": "browser_batch_flow"
   },
+  "browser_captcha": {
+    "_meta": {
+      "bro/capability": "login",
+      "bro/default": false
+    },
+    "description": "Have the user solve an image CAPTCHA: shows them the image in a prompt on their screen, waits up to 100 s, and fills the characters they type into the input. Never solve a CAPTCHA yourself. Does not submit or return the answer. Only for a CAPTCHA answered by typing text; leave checkbox, slider and image-selection challenges to the user in the browser. If the page rejects the answer, observe the new image and call again. If the user cancels, ask before calling again.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "imageRefId": {
+          "description": "Ref of the CAPTCHA image, from browser_observe.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "inputRefId": {
+          "description": "Ref of the text field for the answer, from browser_observe.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "targetId": {
+          "description": "From browser_open or browser_attach. Defaults to the target this session last opened or used.",
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "imageRefId",
+        "inputRefId"
+      ],
+      "type": "object"
+    },
+    "name": "browser_captcha"
+  },
   "browser_click": {
     "_meta": {
       "bro/capability": "interaction",

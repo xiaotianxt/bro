@@ -195,6 +195,20 @@ manager. Filling and submitting are separate. See [workflow, security boundaries
 and reproducible tests](docs/onepassword-login.md), including real CLI setup and
 passkey/iframe limitations.
 
+## Image CAPTCHAs
+
+bro does not solve CAPTCHAs. `browser_captcha` shows the CAPTCHA image to you
+through a program of your choice and fills in what you type (Pi search:
+`captcha`). Name the program in `~/.bro/settings.json`, next to `token`:
+
+```json
+{ "token": "...", "captchaCommand": ["/path/to/captcha-prompt"] }
+```
+
+It gets the PNG on stdin, or as a file where an argument contains `{image}`:
+`["/path/to/captcha-prompt", "{image}"]`. See [the program's contract and
+limits](docs/captcha.md).
+
 ## Browser Extension
 
 `bro setup` (or just its browser step, `bro setup browser`) copies the
@@ -264,6 +278,7 @@ bro call browsers_context
 - `browser_act`: compose ordered `navigate`, `evaluate`, `wait`, ref
   `click/fill/select/check/scroll`, and `observe` steps; validate before
   effects, stop on runtime failure, and report one line per step
+- `browser_captcha`: show an image CAPTCHA to the user and fill what they type
 - `browser_close`: close the owned target; `close: true` on a target's last
   observe/act/click/fill/press does it in the same call
 - `browser_watch`: watch a target for a change (text appears or is gone, a

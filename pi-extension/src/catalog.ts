@@ -104,7 +104,7 @@ const CAPABILITY_ALIASES: Record<string, string[]> = {
     "accessibility", "refid", "element reference", "shadow dom", "shadow", "iframe", "child frame", "frame",
     "upload", "file input", "javascript", "evaluate"],
   tabs: ["existing tab", "browser tab", "claim tab", "tabs"],
-  login: ["login", "credential", "1password", "password manager", "autofill"],
+  login: ["login", "credential", "1password", "password manager", "autofill", "captcha"],
   extensions: ["cdp extension recovery", "cdp attach", "cdp_foreign_extension", "extension pause", "extensions_pause", "extensions_status", "extensions_resume", "debugger_diagnose", "password manager", "1password"],
   console: ["console", "page error", "javascript error", "logs"],
   network: ["network", "request body", "response body", "http request"],

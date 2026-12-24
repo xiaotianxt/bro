@@ -4,7 +4,7 @@ import type { ToolResult } from '@bro/shared'
 import { CDP_COMMAND_TIMEOUT_MS, cdpSession } from '../cdp.js'
 import { withInput, type Input } from '../input.js'
 import { registerTool } from '../tool-registry.js'
-import { prepareRefInput } from './accessibility.js'
+import { argsObject, prepareRefInput, stringArg, withRef } from './accessibility.js'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -467,6 +467,37 @@ async function actionZoom(
   }
 }
 
+/**
+ * A PNG of the part of an element the viewport shows, scrolled into view.
+ * Private to the server: agents zoom instead.
+ */
+async function captureElement(tabId: number, raw: unknown): Promise<ToolResult> {
+  const ref = stringArg(argsObject(raw), 'refId')
+  return withInput(tabId, async (input) => {
+    // The center of the visible part, in top-level viewport coordinates.
+    const center = await prepareRefInput(tabId, ref, input)
+    const size = await withRef(tabId, ref, function () {
+      const r = this.getBoundingClientRect()
+      return {
+        width: Math.min(innerWidth, r.right) - Math.max(0, r.left),
+        height: Math.min(innerHeight, r.bottom) - Math.max(0, r.top),
+      }
+    })
+    const viewport = await readViewportMetadata(tabId)
+    const { data } = await cdpSession.send<CaptureScreenshotResult>(tabId, 'Page.captureScreenshot', {
+      format: 'png',
+      captureBeyondViewport: false,
+      clip: {
+        x: viewport.scrollX + center.x - size.width / 2,
+        y: viewport.scrollY + center.y - size.height / 2,
+        ...size,
+        scale: 1,
+      },
+    })
+    return { content: [{ type: 'image', data, mimeType: 'image/png' }] }
+  })
+}
+
 async function actionLeftClick(tabId: number, x: number, y: number): Promise<ToolResult> {
   await singleClick(tabId, x, y, 'left', 1)
   return { content: [{ type: 'text', text: `Left clicked at (${x}, ${y})` }] }
@@ -834,6 +865,7 @@ async function dispatchComputer(tabId: number, args: ComputerArgs, input?: Input
 // ---------------------------------------------------------------------------
 
 registerTool('computer', executeComputer)
+registerTool('capture_element', captureElement)
 
 // Trusted key press for act's press step; the focused element receives it.
 export async function pressKey(tabId: number, combo: string): Promise<void> {
