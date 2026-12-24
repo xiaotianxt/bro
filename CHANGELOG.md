@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.6.0
+
+- New tool `browser_captcha`: shows an image CAPTCHA to the user through the
+  program named by `captchaCommand` in `~/.bro/settings.json`, and fills in
+  what they type. The program gets the image on stdin or as a file path. bro
+  does not solve or submit anything, and the answer is not in the tool result.
+  See `docs/captcha.md`.
+- Restart the bro service after upgrading (`bro setup` does it), so the server
+  and the extension both know the new tool.
+
 ## 2.5.1
 
 - `browser_watch` no longer reports a `navigated` event back to an old URL,
