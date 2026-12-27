@@ -196,7 +196,7 @@ async function evaluateInPage(
     const stalled = await stalledState(tabId)
     if (stalled) throw new Error(unresponsive(tabId, stalled))
     throw new Error(
-      `evaluate got no result within ${CDP_COMMAND_TIMEOUT_MS}ms: the expression awaited too long or the page's main thread was busy. Instead of a timer, use a wait step for the text or ref state you expect, then evaluate a shorter expression.`,
+      `evaluate got no result within ${CDP_COMMAND_TIMEOUT_MS}ms: the expression awaited too long or the page's main thread was busy. To wait for text or a ref state, use a wait step, then evaluate a shorter expression. To follow changes on the page for longer, use browser_watch.`,
     )
   })
   // replMode evaluates like the DevTools console: top-level await works and the

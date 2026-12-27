@@ -20,16 +20,25 @@ import './tools/upload.js'
 import './tools/misc.js'
 import './tools/userscripts.js'
 import './tools/extensions.js'
+import './tools/microphone.js'
 import './watch.js'
 import { authorizeLoginFill, revokeLoginForm } from './tools/login.js'
 
 chrome.tabs.onRemoved.addListener(revokeLoginForm)
 import { PAUSE_ALARM, recoverPause } from './extension-pause.js'
+import { MICROPHONE_ALARM, recoverMicrophone } from './microphone.js'
 
 installDialogAnswers()
 void recoverPause().catch((error: unknown) => {
   console.error('[ExtensionPause] Recovery needs attention:', error)
 })
+
+function checkMicrophone(): void {
+  void recoverMicrophone().catch((error: unknown) => {
+    console.error('[Microphone] Could not end an expired grant:', error)
+  })
+}
+checkMicrophone()
 
 void restoreUserScripts().catch((error: unknown) => {
   console.warn('[UserScripts] Failed to restore registered scripts:', error)
@@ -188,6 +197,7 @@ chrome.alarms.onAlarm.addListener((alarm) => {
       console.error('[ExtensionPause] Restore needs attention:', error)
     })
   }
+  if (alarm.name === MICROPHONE_ALARM) checkMicrophone()
   if (alarm.name === ALARM_KEEPALIVE || alarm.name === ALARM_WS_RECONNECT) {
     void bridgeClient.onAlarm(alarm.name)
   }

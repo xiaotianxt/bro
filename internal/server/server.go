@@ -266,7 +266,7 @@ func (s *session) call(ctx context.Context, req *mcp.CallToolRequest) (*mcp.Call
 	}()
 	route := catalog.RouteFor(name)
 	switch route {
-	case catalog.Observe, catalog.Act, catalog.Click, catalog.Fill, catalog.Press, catalog.Close, catalog.Captcha:
+	case catalog.Observe, catalog.Act, catalog.Click, catalog.Fill, catalog.Press, catalog.Close, catalog.Captcha, catalog.Microphone:
 		if _, ok := args["targetId"]; !ok {
 			s.mu.Lock()
 			last := s.last
@@ -327,6 +327,12 @@ func (s *session) call(ctx context.Context, req *mcp.CallToolRequest) (*mcp.Call
 		return s.targeted(rendered(facade.RenderAct)(f.Step(ctx, "press", args))), nil
 	case catalog.Captcha:
 		return s.targeted(rendered(facade.RenderAct)(f.Captcha(ctx, args))), nil
+	case catalog.Microphone:
+		value, err := f.Microphone(ctx, args)
+		if err == nil {
+			s.track(value)
+		}
+		return facadeResult(value, err), nil
 	case catalog.Close:
 		value, err := f.Close(ctx, args)
 		// A failed close keeps its target for a retry but does not make it the default.

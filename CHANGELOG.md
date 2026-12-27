@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.7.0
+
+- New tool `browser_microphone`: lets the target's site use the microphone
+  without the browser's prompt, which nobody can answer in a background tab.
+  One site at a time, for up to four hours, and never over the user's own
+  block. See `docs/microphone.md`.
+- The extension now requires the `contentSettings` permission. The browser may
+  disable an installed copy on update until you accept it.
+- An `evaluate` that times out now also names `browser_watch`, for following
+  changes on a page longer than one evaluation may run.
+
 ## 2.6.1
 
 - `onepassword_find_logins` searches every configured 1Password account.

@@ -1,6 +1,6 @@
 # bro Privacy Policy
 
-Last updated: 2026-11-26
+Last updated: 2026-12-27
 
 bro is a browser extension paired with a server program that runs on your own
 computer. Together they let AI agents and tools you run locally read and operate
@@ -14,6 +14,11 @@ console messages and network requests of a page being inspected, screenshots,
 and the text it types into forms. It also stores, in the browser's local
 extension storage, the local connection token, the server address, and any user
 scripts you register.
+
+When a local program asks, bro can let one website at a time use your
+microphone without the browser's prompt, for at most four hours. It stores that
+site's address and the end time until then. The audio goes to the website, as
+if you had allowed it yourself; bro never receives it.
 
 ## Where it goes
 

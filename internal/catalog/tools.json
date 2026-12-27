@@ -1778,6 +1778,38 @@
     }
   },
   {
+    "name": "browser_microphone",
+    "description": "Let the target's site use the user's real microphone without the browser's permission prompt, which nobody can answer in a background tab. Call it before the page asks for the microphone, only when the user's task needs their microphone on this site. Covers the whole site in every tab, one site at a time, and ends by itself after durationMinutes; call again with allow: false as soon as the task is done and before closing the target, which also ends a grant made for another site. A site the user blocked stays blocked. The operating system must also let the browser use the microphone.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "allow": {
+          "description": "true allows the target's site; false ends bro's grant.",
+          "type": "boolean"
+        },
+        "durationMinutes": {
+          "default": 60,
+          "maximum": 240,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "targetId": {
+          "description": "From browser_open or browser_attach. Defaults to the target this session last opened or used.",
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "allow"
+      ],
+      "type": "object"
+    },
+    "_meta": {
+      "bro/capability": "microphone",
+      "bro/default": false
+    }
+  },
+  {
     "name": "debugger_diagnose",
     "description": "Diagnose CDP attach failures / CDP_FOREIGN_EXTENSION without CDP. Inspect best-effort frame origins and foreign extension IDs. Empty inventory does not rule out blockers or identify a culprit. Does not read page contents. Frame IDs here are webNavigation IDs, not CDP frame refs.",
     "inputSchema": {

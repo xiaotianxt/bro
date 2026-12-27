@@ -43,6 +43,12 @@ frame origins without CDP; empty inventories are inconclusive. See
 [extension pause](extension-pause.md) for authorization, recovery limits and the
 isolated cross-extension regression test.
 
+## Microphone
+
+`browser_microphone` needs the `contentSettings` permission. The browser may
+disable the extension on update until the user accepts it. See
+[microphone](microphone.md).
+
 ## Build
 
 ```bash

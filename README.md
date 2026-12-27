@@ -279,6 +279,8 @@ bro call browsers_context
   `click/fill/select/check/scroll`, and `observe` steps; validate before
   effects, stop on runtime failure, and report one line per step
 - `browser_captcha`: show an image CAPTCHA to the user and fill what they type
+- `browser_microphone`: let the target's site use the microphone without a
+  prompt for a bounded time ([limits](docs/microphone.md))
 - `browser_close`: close the owned target; `close: true` on a target's last
   observe/act/click/fill/press does it in the same call
 - `browser_watch`: watch a target for a change (text appears or is gone, a

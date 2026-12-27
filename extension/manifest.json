@@ -28,7 +28,8 @@
     "alarms",
     "webNavigation",
     "userScripts",
-    "nativeMessaging"
+    "nativeMessaging",
+    "contentSettings"
   ],
   "host_permissions": ["<all_urls>"],
   "options_page": "options.html",

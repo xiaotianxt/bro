@@ -669,6 +669,10 @@ const fixture = (req, res) => {
     res.end('<!doctype html><title>Console contract</title><script>let pageOwned = 1</script><button onclick="this.textContent=\'PRESSED\'">Press me</button>')
     return
   }
+  if (url.pathname === '/microphone') {
+    res.end('<!doctype html><title>Microphone contract</title><p>Microphone fixture</p>')
+    return
+  }
   if (url.pathname === '/captcha') {
     // The image has no alt text, as on real pages, and starts below the fold.
     const field = `<img src="data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="40"><rect width="120" height="40" fill="#00f"/></svg>')}"><input aria-label="Code">`
@@ -1040,6 +1044,8 @@ try {
     `--load-extension=${resolve(extension)},${passwordManager}`,
     `--disable-extensions-except=${resolve(extension)},${passwordManager}`,
     '--use-mock-keychain',
+    // A generated tone, never this machine's microphone. Permission still applies.
+    '--use-fake-device-for-media-stream',
     '--no-first-run',
     '--no-default-browser-check',
     '--host-resolver-rules=MAP refs-cross.test 127.0.0.1',
@@ -1721,6 +1727,22 @@ try {
       } finally {
         await closeTarget(opened)
       }
+    }
+  })
+  check('MIC: a background page records without a prompt only while bro allows it', async () => {
+    const opened = await openTarget(`${rootUrl}/microphone`, false)
+    const { tabId, targetId } = opened
+    const permission = () => evaluate(tabId, 'navigator.permissions.query({ name: "microphone" }).then(p => p.state)')
+    try {
+      assert.match(await permission(), /prompt/)
+      assert.match(text(await tool('browser_microphone', { targetId, allow: true, durationMinutes: 1 })), /allowed/)
+      assert.match(await permission(), /granted/)
+      const track = await evaluate(tabId, 'navigator.mediaDevices.getUserMedia({ audio: true }).then(s => { const t = s.getAudioTracks()[0]; const state = t.readyState; t.stop(); return state })')
+      assert.match(track, /live/)
+      assert.match(text(await tool('browser_microphone', { targetId, allow: false })), /ended/)
+      assert.match(await permission(), /prompt/)
+    } finally {
+      await closeTarget(opened)
     }
   })
   check('covered options name the overlay; check sets them without a pointer click', async () => {

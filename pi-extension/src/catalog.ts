@@ -106,6 +106,7 @@ const CAPABILITY_ALIASES: Record<string, string[]> = {
   tabs: ["existing tab", "browser tab", "claim tab", "tabs"],
   login: ["login", "credential", "1password", "password manager", "autofill", "captcha"],
   extensions: ["cdp extension recovery", "cdp attach", "cdp_foreign_extension", "extension pause", "extensions_pause", "extensions_status", "extensions_resume", "debugger_diagnose", "password manager", "1password"],
+  microphone: ["microphone", "voice call", "getusermedia"],
   console: ["console", "page error", "javascript error", "logs"],
   network: ["network", "request body", "response body", "http request"],
   visual: ["visual", "canvas", "screenshot", "coordinate", "drag"],

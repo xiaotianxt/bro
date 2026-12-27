@@ -62,7 +62,7 @@ describe('frame-aware DOM tools', () => {
     ])
   })
 
-  it('explains an evaluation timeout and points to a wait step, without detaching the tab', async () => {
+  it('explains an evaluation timeout and points to a wait step and browser_watch, without detaching the tab', async () => {
     vi.useFakeTimers()
     try {
       type Send = (target: chrome.debugger.Debuggee, method: string, params: Record<string, unknown>) => Promise<unknown>
@@ -74,7 +74,7 @@ describe('frame-aware DOM tools', () => {
       const { dispatchTool } = await import('../tool-registry.js')
       const evaluating = dispatchTool('javascript_tool', 42, { code: 'new Promise(r => setTimeout(r, 10000))', awaitPromise: true })
       const outcome = expect(evaluating).rejects.toThrow(
-        "evaluate got no result within 5000ms: the expression awaited too long or the page's main thread was busy. Instead of a timer, use a wait step for the text or ref state you expect, then evaluate a shorter expression.",
+        "evaluate got no result within 5000ms: the expression awaited too long or the page's main thread was busy. To wait for text or a ref state, use a wait step, then evaluate a shorter expression. To follow changes on the page for longer, use browser_watch.",
       )
       await vi.advanceTimersByTimeAsync(5000)
       await outcome
