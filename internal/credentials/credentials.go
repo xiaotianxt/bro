@@ -195,6 +195,11 @@ func opPath() string {
 	return "op"
 }
 
+const (
+	providerTimeout         = 45 * time.Second
+	errTimeout      failure = "1Password CLI authorization/read timed out; no automatic retry"
+)
+
 func provider(ctx context.Context, arguments []string, account *string, limit int64) ([]byte, error) {
 	if err := scope(account); err != nil {
 		return nil, err
@@ -203,7 +208,7 @@ func provider(ctx context.Context, arguments []string, account *string, limit in
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, providerTimeout)
 	defer cancel()
 	args := append(append([]string{}, arguments...), "--format", "json")
 	if account != nil {
@@ -222,6 +227,9 @@ func provider(ctx context.Context, arguments []string, account *string, limit in
 		return nil, failure("1Password CLI output unavailable")
 	}
 	if err := cmd.Start(); err != nil {
+		if ctx.Err() != nil {
+			return nil, errTimeout
+		}
 		return nil, failure("1Password CLI unavailable to bro; install op or check its executable permissions")
 	}
 	output, readErr := io.ReadAll(io.LimitReader(stdout, limit+1))
@@ -233,16 +241,55 @@ func provider(ctx context.Context, arguments []string, account *string, limit in
 	waitErr := cmd.Wait()
 	switch {
 	case ctx.Err() != nil:
-		return nil, failure("1Password CLI authorization/read timed out; no automatic retry")
+		return nil, errTimeout
 	case readErr != nil:
 		return nil, failure("1Password CLI read failed")
 	case waitErr != nil:
-		return nil, failure("1Password CLI refused the request. Unlock/approve CLI access in 1Password and verify the account, vault and item selection. Raw provider output was withheld.")
+		return nil, failure("1Password CLI refused the request. Unlock/approve CLI access in 1Password and verify the account, vault and item selection (pass the account returned with the candidate). Raw provider output was withheld.")
 	}
 	return output, nil
 }
 
-// Find lists Login items whose saved websites are on the page's site.
+// searchAccounts lists the accounts a metadata search covers. An unscoped op
+// call reads only the one account op selects, so every configured account is
+// named explicitly. A nil entry leaves the choice to op: the environment
+// already fixes it, or no account is configured for op to list.
+func searchAccounts(ctx context.Context, requested *string) ([]*string, error) {
+	if requested != nil {
+		return []*string{requested}, nil
+	}
+	for _, name := range []string{"OP_ACCOUNT", "OP_SERVICE_ACCOUNT_TOKEN", "OP_CONNECT_HOST"} {
+		if os.Getenv(name) != "" {
+			return []*string{nil}, nil
+		}
+	}
+	output, err := provider(ctx, []string{"account", "list"}, nil, 256*1024)
+	if err != nil {
+		return nil, err
+	}
+	// user_uuid names one sign-in; two users of one account share account_uuid.
+	var configured []struct {
+		UserUUID string `json:"user_uuid"`
+	}
+	if json.Unmarshal(output, &configured) != nil {
+		return nil, failure("Invalid 1Password account response")
+	}
+	if len(configured) == 0 {
+		return []*string{nil}, nil
+	}
+	accounts := []*string{}
+	for i := range configured {
+		id := &configured[i].UserUUID
+		if scope(id) != nil {
+			return nil, failure("Invalid 1Password account response")
+		}
+		accounts = append(accounts, id)
+	}
+	return accounts, nil
+}
+
+// Find lists Login items whose saved websites are on the page's site, in the
+// requested account or in every configured one.
 // Returns metadata only; no credential is read.
 func Find(ctx context.Context, args map[string]any) (any, error) {
 	var a struct {
@@ -268,41 +315,72 @@ func Find(ctx context.Context, args map[string]any) (any, error) {
 	if a.Vault != nil {
 		command = append(command, "--vault", *a.Vault)
 	}
-	output, err := provider(ctx, command, a.Account, 4*1024*1024)
+	// One deadline for all accounts, so more accounts do not mean a longer call.
+	ctx, cancel := context.WithTimeout(ctx, providerTimeout)
+	defer cancel()
+	accounts, err := searchAccounts(ctx, a.Account)
 	if err != nil {
 		return nil, err
 	}
-	var items []item
-	if json.Unmarshal(output, &items) != nil {
-		return nil, failure("Invalid 1Password metadata response")
-	}
 	type matched struct {
-		kind match
-		it   *item
+		kind    match
+		it      *item
+		account *string
 	}
 	var found []matched
-	for i := range items {
-		if m := itemMatch(&items[i], p); m != noMatch {
-			found = append(found, matched{m, &items[i]})
+	unsearched := []any{}
+	// One at a time: each account can raise its own 1Password approval prompt.
+	for _, account := range accounts {
+		output, err := provider(ctx, command, account, 4*1024*1024)
+		var items []item
+		if err == nil && json.Unmarshal(output, &items) != nil {
+			err = failure("Invalid 1Password metadata response")
 		}
+		if err != nil {
+			// One locked account, or one without the named vault, must not hide
+			// the others' logins; the result reports it.
+			if len(accounts) == 1 {
+				return nil, err
+			}
+			unsearched = append(unsearched, map[string]any{"account": *account, "error": err.Error()})
+			continue
+		}
+		for i := range items {
+			if m := itemMatch(&items[i], p); m != noMatch {
+				found = append(found, matched{m, &items[i], account})
+			}
+		}
+	}
+	if len(unsearched) == len(accounts) {
+		return nil, failure("No configured 1Password account could be searched. Unlock/approve CLI access in 1Password and verify the vault, or pass one account to see its error.")
 	}
 	sort.SliceStable(found, func(i, j int) bool { return found[i].kind < found[j].kind })
 	candidates := []any{}
 	for _, m := range found {
 		// Username lets the user pick an account by name; it is metadata, not a secret.
-		candidates = append(candidates, map[string]any{
+		candidate := map[string]any{
 			"itemId": m.it.ID, "vaultId": m.it.Vault.ID,
 			"title":    truncate(m.it.Title, 120),
 			"username": truncate(m.it.AdditionalInformation, 120),
 			"match":    m.kind.label(),
-		})
+		}
+		if m.account != nil {
+			candidate["account"] = *m.account
+		}
+		candidates = append(candidates, candidate)
 	}
 	var siteValue any
 	if s := site(p); s != "" {
 		siteValue = s
 	}
 	result := map[string]any{"origin": p.origin(), "site": siteValue, "candidates": candidates, "matching": "same-site", "credentialsRead": false}
-	if len(found) == 0 {
+	if len(unsearched) > 0 {
+		result["accountsNotSearched"] = unsearched
+	}
+	switch {
+	case len(found) == 0 && len(unsearched) > 0:
+		result["next"] = "No match in the accounts that were searched, but accountsNotSearched could not be read, so the login may be there. Tell the user which error it was and ask them to unlock/approve 1Password, then search again. Do not run op directly or drive the 1Password UI as a workaround."
+	case len(found) == 0:
 		// Without this, agents fall back to raw `op` output or native-UI automation.
 		result["next"] = "No saved website is on this site, so no item can be filled here. Do not run op directly, list items by title, or drive the 1Password UI as a workaround. Tell the user, and ask them to add this site's URL to the intended item in 1Password (or fill it themselves), then search again."
 	}

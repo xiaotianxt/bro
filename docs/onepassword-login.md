@@ -23,7 +23,16 @@ Discover the `login` capability pack (Pi search: `1Password login`):
 2. `onepassword_find_logins {url, vault?, account?, confirmMetadataSearch:true}`
    lists Login metadata locally and returns only same-site candidate
    item/vault IDs, bounded titles and usernames, and `match: exact-origin|same-site`,
-   exact first. Zero candidates returns a `next` instruction: tell the user and
+   exact first. Without `account` it searches every account `op` is configured
+   for, one after another within one 45-second limit, and each candidate names
+   its `account`. If `OP_ACCOUNT`, `OP_SERVICE_ACCOUNT_TOKEN` or
+   `OP_CONNECT_HOST` is set for the bro service, that choice stands instead. An
+   account that could not be read (locked, or without the named vault) appears in
+   `accountsNotSearched`; the call fails only when none could be read. With
+   several accounts `op` sometimes refuses the first call to one of them
+   (`multiple accounts signed in`, seen with 2.43.0) and accepts the next, so
+   search again before concluding that a login is missing.
+   Zero candidates returns a `next` instruction: tell the user and
    have them add this site's URL to the intended item. Running `op` directly,
    searching by title or driving the 1Password UI is not a substitute, because
    fill re-checks the same site rule and would refuse that item anyway. User authorization to search metadata is
@@ -34,7 +43,7 @@ Discover the `login` capability pack (Pi search: `1Password login`):
    their existing instructions unambiguously identify the desired item. No
    automatic first-match selection, arbitrary vault browsing, or password dump.
 4. `onepassword_fill_login` takes explicit browser/tab, documentId, formToken,
-   expectedOrigin, itemId, vaultId, optional account, selected usernameIndex
+   expectedOrigin, itemId, vaultId, the candidate's account, selected usernameIndex
    and/or passwordIndex, and `confirmFill:true`. Username-first pages can use
    usernameIndex alone; inspect again after a navigation before password fill.
 5. Verify the page's non-secret outcome. Submit separately within the user's
@@ -139,7 +148,9 @@ An isolated Chrome profile and local HTTP fixture verify:
   broker/browser process log. These are the scanned surfaces,
   not a claim that all OS storage or destination-site state was scanned.
 
-Go unit tests in `internal/credentials` additionally check registrable-domain
+`go test -tags credtest ./internal/credentials` (part of `make unit`) runs the
+account search against a disposable provider. Go unit tests in
+`internal/credentials` additionally check registrable-domain
 matching (public and private suffixes, ports, schemes, bare hosts), canonical
 origins, exact-origin preference, and fixed error projection. An independent source review found
 and drove the autocomplete-token fix.

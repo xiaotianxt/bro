@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.6.1
+
+- `onepassword_find_logins` searches every configured 1Password account.
+  Without `account` it used to read only the one account the `op` CLI picked,
+  and reported logins saved in another account as not existing. Each candidate
+  now names its `account`; pass it to `onepassword_fill_login`. Accounts that
+  could not be read are listed in `accountsNotSearched`.
+
 ## 2.6.0
 
 - New tool `browser_captcha`: shows an image CAPTCHA to the user through the

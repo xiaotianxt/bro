@@ -1667,7 +1667,7 @@
       "bro/capability": "login",
       "bro/default": false
     },
-    "description": "Read only the explicitly selected 1Password Login via local op CLI and privately fill selected empty main-frame input indices. Requires confirmFill for this login/origin. Credentials are not public tool arguments/results. Verify a saved website on the same site (see onepassword_find_logins) and fresh document/form token; refuse changed forms, nonempty fields, OTP/new-password targets. No submit, automatic refresh, extension pause or replay. The destination page can read/react to values; avoid subsequent value reads or secret-bearing capture. Use native UI for passkeys/MFA. If the result is uncertain, inspect navigation without replaying.",
+    "description": "Read only the explicitly selected 1Password Login via local op CLI and privately fill selected empty main-frame input indices. Pass the candidate's itemId, vaultId and account. Requires confirmFill for this login/origin. Credentials are not public tool arguments/results. Verify a saved website on the same site (see onepassword_find_logins) and fresh document/form token; refuse changed forms, nonempty fields, OTP/new-password targets. No submit, automatic refresh, extension pause or replay. The destination page can read/react to values; avoid subsequent value reads or secret-bearing capture. Use native UI for passkeys/MFA. If the result is uncertain, inspect navigation without replaying.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -1735,7 +1735,7 @@
       "bro/capability": "login",
       "bro/default": false
     },
-    "description": "Search 1Password Login metadata locally through op CLI, matching like 1Password's default: same scheme/port on the same registrable domain (Public Suffix List), so a secure.example.com login is found from www.example.com. Requires user-authorized confirmMetadataSearch. Optional vault/account scope; unmatched metadata is not returned and no credential fields are read. Returns itemId/vaultId/title/username candidates with match exact-origin|same-site, exact first; pick by username when the user names an account. Zero candidates means nothing can be filled here: never work around it with raw op, title search or 1Password UI automation. Multiple candidates require explicit selection; no substring or cross-site SSO matching.",
+    "description": "Search 1Password Login metadata locally through op CLI, matching like 1Password's default: same scheme/port on the same registrable domain (Public Suffix List), so a secure.example.com login is found from www.example.com. Requires user-authorized confirmMetadataSearch. Searches every configured 1Password account unless account is given; optional vault scope. Unmatched metadata is not returned and no credential fields are read. Returns itemId/vaultId/account/title/username candidates with match exact-origin|same-site, exact first; pick by username when the user names an account. accountsNotSearched lists accounts that could not be read; search again before concluding a login is missing. Zero candidates means nothing can be filled here: never work around it with raw op, title search or 1Password UI automation. Multiple candidates require explicit selection; no substring or cross-site SSO matching.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {

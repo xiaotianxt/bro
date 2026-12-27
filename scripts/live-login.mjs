@@ -19,7 +19,7 @@ const dir = await mkdtemp(join(tmpdir(), 'bro-login-test-'))
 const log = await open(join(dir, 'process.log'), 'w')
 const canary = `synthetic-${randomUUID()}`
 const username = `synthetic-user-${randomUUID()}`
-const itemId = 'a'.repeat(26), vaultId = 'b'.repeat(26)
+const account = 'SECONDACCOUNT', itemId = 'a'.repeat(26), vaultId = 'b'.repeat(26)
 const children = [], publicResults = []
 let socket, client, submissions = 0, submittedCorrectly = false
 const pending = new Map()
@@ -102,7 +102,10 @@ try {
 import { readFileSync, appendFileSync } from 'node:fs';
 const mode=readFileSync(process.env.BRO_TEST_MODE,'utf8');
 appendFileSync(process.env.BRO_TEST_CALLS,JSON.stringify(process.argv.slice(2))+'\\n');
+const argv=process.argv.slice(2);
+if(argv[0]==='account'){console.log(JSON.stringify([{user_uuid:'FIRSTACCOUNT'},{user_uuid:'${account}'}]));process.exit(0)}
 if(mode==='failure'){console.error(process.env.BRO_TEST_SECRET);console.log(process.env.BRO_TEST_SECRET);process.exit(1)}
+if(argv[argv.indexOf('--account')+1]!=='${account}'){if(argv.includes('list')){console.log('[]');process.exit(0)}process.exit(1)}
 const item={id:'${itemId}',vault:{id:'${vaultId}'},title:'Synthetic login',category:'LOGIN',urls:[{href:mode==='mismatch'?'https://wrong.invalid':process.env.BRO_TEST_ORIGIN}]};
 if(process.argv.includes('get'))item.fields=[{id:'username',value:process.env.BRO_TEST_USERNAME},{id:'password',value:process.env.BRO_TEST_SECRET}];
 console.log(JSON.stringify(process.argv.includes('list')?[item]:item));
@@ -175,9 +178,10 @@ console.log(JSON.stringify(process.argv.includes('list')?[item]:item));
   const candidates = (await tool('onepassword_find_logins', { url: origin, confirmMetadataSearch: true })).json()
   assert.equal(candidates.candidates.length, 1)
   assert.equal(candidates.candidates[0].match, 'exact-origin')
+  assert.equal(candidates.candidates[0].account, account, 'a login in a second account must be found')
   assert.equal((await tool('onepassword_find_logins', { url: 'https://wrong.invalid', confirmMetadataSearch: true })).json().candidates.length, 0)
   const args = () => ({ browserId, tabId, documentId: form.documentId, formToken: form.formToken,
-    expectedOrigin: origin, itemId, vaultId, usernameIndex: 0, passwordIndex: 1, confirmFill: true })
+    expectedOrigin: origin, itemId, vaultId, account, usernameIndex: 0, passwordIndex: 1, confirmFill: true })
   await writeFile(mode, 'failure')
   assert.equal((await tool('onepassword_fill_login', args(), true)).error, true)
   await writeFile(mode, 'mismatch')

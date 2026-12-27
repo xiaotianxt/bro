@@ -31,6 +31,7 @@ lint:
 
 unit:
 	go test -count=1 ./internal/...
+	go test -count=1 -tags credtest ./internal/credentials
 
 # Real-browser ref contracts in an isolated profile. Exclusive checks run
 # alone, the rest LIVE_CONCURRENCY (default 4) at a time on one MCP session.
