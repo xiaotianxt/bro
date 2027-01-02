@@ -47,9 +47,13 @@ await mkdir(passwordManager, { recursive: true, mode: 0o700 })
 await writeFile(resolve(passwordManager, 'manifest.json'), JSON.stringify({
   manifest_version: 3, name: 'Password manager fixture', version: '1',
   content_scripts: [{ matches: ['http://127.0.0.1/password-manager*'], js: ['inline.js'], run_at: 'document_end' }],
-  web_accessible_resources: [{ resources: ['menu.html'], matches: ['http://127.0.0.1/*'] }],
+  web_accessible_resources: [{ resources: ['menu.html', 'sign-on.html', 'sign-on.js'], matches: ['http://127.0.0.1/*'] }],
 }))
 await writeFile(resolve(passwordManager, 'menu.html'), '<!doctype html><p>Fixture menu</p>')
+// Like 1Password's sign-on prompt, this page handles pagehide, so Chrome keeps
+// the frame for a while after its iframe is removed.
+await writeFile(resolve(passwordManager, 'sign-on.html'), '<!doctype html><p>Fixture sign-on</p><script src="sign-on.js"></script>')
+await writeFile(resolve(passwordManager, 'sign-on.js'), `addEventListener('pagehide', () => { for (const end = Date.now() + 300; Date.now() < end;); })`)
 await writeFile(resolve(passwordManager, 'inline.js'), `let root, menu
 function draw() {
   root ??= document.createElement('fixture-password-menu').attachShadow({ mode: 'closed' })
@@ -59,7 +63,12 @@ function draw() {
 }
 draw()
 document.addEventListener('focusin', (event) => { if (event.target.id === 'username') draw() })
-document.addEventListener('focusout', (event) => { if (event.target.id === 'username') root?.host.remove() })`)
+document.addEventListener('focusout', (event) => { if (event.target.id === 'username') root?.host.remove() })
+document.addEventListener('fixture-sign-on', () => {
+  const prompt = document.createElement('iframe')
+  prompt.src = chrome.runtime.getURL('sign-on.html')
+  root.appendChild(prompt)
+})`)
 let token = ''
 const log = await open(resolve(output, 'processes.log'), 'a')
 const processes = []
@@ -1546,6 +1555,27 @@ try {
       assert.equal(await js('out.textContent'), 'SIGNED_IN:luna/6')
     } finally {
       targets.delete(tabId)
+      await tool('browser_close', { targetId: opened.targetId })
+    }
+  })
+  // Regression: the prompt was gone from the DOM but still closing, so Chrome
+  // rejected the attach, and bro gave up because it found nothing to remove.
+  check('password manager prompt that closes slowly does not block the next call', async () => {
+    const url = `${rootUrl}/password-manager?closing`
+    const opened = (await tool('browser_open', { url })).structuredContent
+    targets.set(opened.tabId, opened.targetId)
+    const devtools = await browserSession()
+    try {
+      const page = await devtools.page(url)
+      for (let round = 0; round < 3; round++) {
+        await devtools.send('Runtime.evaluate', { expression: "document.dispatchEvent(new Event('fixture-sign-on'))" }, page)
+        // Only a committed frame rejects the attach.
+        await waitUntil(async () => (await devtools.send('Target.getTargets')).targetInfos.some((t) => t.url.endsWith('/sign-on.html')), 'sign-on frame')
+        assert.equal(await evaluate(opened.tabId, 'out.textContent').catch((e) => { throw new Error(`round ${round}: ${e.message}`) }), 'SIGNED_OUT')
+      }
+    } finally {
+      devtools.close()
+      targets.delete(opened.tabId)
       await tool('browser_close', { targetId: opened.targetId })
     }
   })

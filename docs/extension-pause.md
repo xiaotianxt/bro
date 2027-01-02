@@ -31,9 +31,12 @@ agent clicks and types into login fields. Removing the host instead would make
 1Password re-add it with the iframe inside, closing the session again.
 
 `CDPSession.attach` runs the removal when attach is rejected for this reason
-and retries once. A tab where such a frame rejected or closed a session is
-remembered, and later attaches to it remove frames first, which also catches
-frames that have not committed yet. Commands failing because Chrome closed the
+and retries. A removed frame whose page handles `pagehide` or `unload`, as
+1Password's sign-on prompt does, rejects debugger calls until it has closed,
+which Chrome lets take up to about 500 ms; bro repeats the call for up to a
+second before it reports the frame as out of reach. A tab where such a frame
+rejected or closed a session is remembered, and later attaches to it remove
+frames first, which also catches frames that have not committed yet. Commands failing because Chrome closed the
 session raise `CdpSessionClosed` with a hint, and are never replayed. Navigation
 treats a session closed after commit as unfinished readiness: it reattaches and
 confirms the same loader's document is ready.

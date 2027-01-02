@@ -127,8 +127,27 @@ describe('CDP attachment lifecycle', () => {
     expect(message).toContain('keep it enabled')
     expect(message).toContain('explicit user authorization')
     expect(message).toContain('extensions_resume')
-    expect(chrome.debugger.attach).toHaveBeenCalledTimes(1)
     expect(chrome.debugger.sendCommand).not.toHaveBeenCalled()
+  })
+
+  // Regression: 1Password's sign-on prompt handles pagehide, so Chrome kept it
+  // for a moment after bro removed it. The second removal found nothing left
+  // and bro reported the frame as out of reach.
+  it('waits for a removed frame that is still closing, in attach and in detach', async () => {
+    const { cdpSession } = await import('../cdp.js')
+    await cdpSession.ensure(42)
+    let rejections = 3
+    vi.mocked(chrome.debugger.detach).mockImplementation((_target, done) => {
+      if (rejections-- > 0) Object.assign(chrome.runtime, { lastError: { message: foreignRejection } })
+      done!()
+      Object.assign(chrome.runtime, { lastError: undefined })
+    })
+    removeFrames([0])
+    await cdpSession.detach(42)
+    expect(chrome.debugger.detach).toHaveBeenCalledTimes(4)
+    rejectAttach(3)
+    await cdpSession.send(42, 'Runtime.evaluate')
+    expect(chrome.debugger.sendCommand).toHaveBeenCalledWith({ tabId: 42 }, 'Runtime.evaluate', {})
   })
 
   it('treats focus cleanup on a session Chrome closed as done, since the closure cleared emulation', async () => {

@@ -17,6 +17,12 @@ type EveryTabCallback = (tabId: number, params: unknown, sessionId: string | und
 // debugger session is dead. Chrome reports real session closures via onDetach.
 export const CDP_COMMAND_TIMEOUT_MS = 5_000
 
+// A removed frame whose page handles pagehide or unload stays alive while the
+// handler runs, and Chrome gives it up to 500 ms (1000 leaves slack). It is no
+// longer in the page's DOM, but still rejects debugger calls.
+const FRAME_CLOSE_TIMEOUT_MS = 1_000
+const FRAME_CLOSE_POLL_MS = 25
+
 /** A caller-bounded CDP command got no reply within its timeoutMs. */
 export class CdpCommandTimeout extends Error {}
 
@@ -124,32 +130,56 @@ export class CDPSession {
     // shown such frames, remove them before attaching too. A failure here (a
     // frozen tab, say) is not final: the rejection path below removes again
     // and reports.
+    let failure: string | undefined
     if (removeForeignFrames && this.foreignFrameTabs.has(tabId)) {
       await removeForeignExtensionFrames(tabId).catch(() => 0)
-      // A background command a foreign frame rejected may have left a session
-      // Chrome kept (sendAttached); it would make this attach fail as taken.
-      await this.detachDebugger(tabId)
+      failure = await this.attachAnew(tabId)
+    } else {
+      failure = await this.attachDebugger(tabId)
     }
-    let failure = await this.attachDebugger(tabId)
     if (failure !== undefined && isForeignExtensionRejection(failure)) {
       this.foreignFrameTabs.add(tabId)
+      const rejection = formatDebuggerAttachError(tabId, failure)
       // Background work leaves the page as the user sees it.
-      if (!removeForeignFrames) throw new Error(formatDebuggerAttachError(tabId, failure))
+      if (!removeForeignFrames) throw new Error(rejection)
       // A password manager's in-page iframe; removing it is page-local and
       // needs no reload or extension pause. See foreign-frames.ts.
-      let removed: number
       try {
-        removed = await removeForeignExtensionFrames(tabId)
+        failure = await this.retryWithoutForeignFrames(tabId, () => this.attachAnew(tabId))
       } catch (error) {
-        throw new Error(`${formatDebuggerAttachError(tabId, failure)}\nRemoving foreign extension frames failed: ${String(error)}`)
+        throw new Error(`${rejection}\nRemoving foreign extension frames failed: ${String(error)}`)
       }
-      if (removed > 0) failure = await this.attachDebugger(tabId)
     }
     if (failure !== undefined) throw new Error(formatDebuggerAttachError(tabId, failure))
     // Native dialogs block the page, and file choosers open an OS window no
     // tool can reach; dialogs.ts answers both from these Page events.
     await this.sendAttached(tabId, 'Page.enable')
     await this.sendAttached(tabId, 'Page.setInterceptFileChooserDialog', { enabled: true })
+  }
+
+  /**
+   * Repeats a debugger call that another extension's frame rejected, removing
+   * such frames, until the last one has closed. Chrome sends extensions no
+   * event for that, so the call itself is the test. Returns its last rejection.
+   */
+  private async retryWithoutForeignFrames(tabId: number, call: () => Promise<string | undefined>): Promise<string | undefined> {
+    const deadline = performance.now() + FRAME_CLOSE_TIMEOUT_MS
+    for (;;) {
+      await removeForeignExtensionFrames(tabId)
+      const failure = await call()
+      if (failure === undefined || !isForeignExtensionRejection(failure) || performance.now() >= deadline) return failure
+      await new Promise((resolve) => setTimeout(resolve, FRAME_CLOSE_POLL_MS))
+    }
+  }
+
+  /**
+   * Attaches after ending a session a foreign frame made Chrome keep while
+   * rejecting bro's commands (sendAttached), which would make the attach fail
+   * as taken. The frame can reject that detach too; then nothing is attached.
+   */
+  private async attachAnew(tabId: number): Promise<string | undefined> {
+    const failure = await this.detachDebugger(tabId)
+    return failure !== undefined && isForeignExtensionRejection(failure) ? failure : this.attachDebugger(tabId)
   }
 
   /** Attaches once; returns the browser's rejection message, if any. */
@@ -200,7 +230,7 @@ export class CDPSession {
     // so, the next attach finds it taken; remove the frames and detach again.
     if (failure !== undefined && isForeignExtensionRejection(failure)) {
       this.foreignFrameTabs.add(tabId)
-      if ((await removeForeignExtensionFrames(tabId)) > 0) failure = await this.detachDebugger(tabId)
+      failure = await this.retryWithoutForeignFrames(tabId, () => this.detachDebugger(tabId))
     }
     if (failure !== undefined && !/not attached/i.test(failure))
       throw new Error(`CDP detach failed for tab ${tabId}: ${failure}`)

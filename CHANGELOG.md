@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- A call no longer fails with `[CDP_FOREIGN_EXTENSION]` when 1Password's
+  passkey or sign-on prompt is still closing after bro removed it. bro waits
+  for it to close, up to a second.
+
 ## 2.8.0
 
 - You can take a tab over from an agent: click bro's toolbar button in a tab an
