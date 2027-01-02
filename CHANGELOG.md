@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.8.1
 
 - A call no longer fails with `[CDP_FOREIGN_EXTENSION]` when 1Password's
   passkey or sign-on prompt is still closing after bro removed it. bro waits
