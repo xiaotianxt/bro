@@ -3,6 +3,7 @@
 
 import { formatDebuggerAttachError, getDebuggerTargetBlockReason } from './debug-target.js'
 import { isForeignExtensionRejection, removeForeignExtensionFrames } from './foreign-frames.js'
+import { assertAgentControls } from './takeover.js'
 
 type EventCallback = (params: unknown) => void
 /** reason says who ended the session: Chrome's detach reason or bro's own cause. */
@@ -91,6 +92,8 @@ export class CDPSession {
   async ensure(tabId: number, removeForeignFrames = true): Promise<void> {
     for (;;) {
       await this.detaching.get(tabId)
+      // Every command attaches through here, the render pump's included.
+      assertAgentControls(tabId)
       if (this.attached.get(tabId)) return
       const pending = this.attaching.get(tabId)
       if (!pending) break
@@ -178,6 +181,12 @@ export class CDPSession {
     } finally {
       this.detaching.delete(tabId)
     }
+  }
+
+  /** Ends bro's session, if any, and the commands in flight on it: the user took the tab over. */
+  async release(tabId: number): Promise<void> {
+    await this.attaching.get(tabId)?.operation.catch(() => {})
+    if (this.attached.get(tabId) || this.detaching.has(tabId)) await this.detach(tabId, 'the user took over the tab')
   }
 
   private async detachAttachment(tabId: number, reason: string): Promise<void> {
@@ -270,6 +279,7 @@ export class CDPSession {
    * session mid-input. Its element is in the DOM already, so it goes here.
    */
   async removeForeignFramesBeforeInput(tabId: number): Promise<void> {
+    assertAgentControls(tabId)
     if ((await removeForeignExtensionFrames(tabId)) > 0) this.foreignFrameTabs.add(tabId)
   }
 

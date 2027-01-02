@@ -441,11 +441,13 @@ func (f *Facade) waitDocumentReady(ctx context.Context, tabID int64, browser bri
 	}
 }
 
-// A tab Chrome discarded or closed cannot become ready by polling; end the
-// readiness wait so the caller's tool reports the error immediately.
+// A tab Chrome discarded or closed, or the user took over, cannot become ready
+// by polling; end the readiness wait so the caller's tool reports the error
+// immediately.
 func isTerminalTabError(msg string) bool {
 	low := strings.ToLower(msg)
-	return strings.Contains(low, "is discarded") ||
+	return strings.Contains(msg, bridge.UserControl) ||
+		strings.Contains(low, "is discarded") ||
 		strings.Contains(low, "no tab with id") ||
 		strings.Contains(low, "no tab with given id")
 }

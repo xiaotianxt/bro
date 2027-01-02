@@ -42,7 +42,8 @@ Effects and limits:
 
 - Nothing is disabled or reloaded, and no other tab changes. The extension
   keeps working elsewhere; reloading or navigating the page restores its
-  in-page UI there. While bro drives a tab, that UI stays gone from that page.
+  in-page UI there. While bro drives a tab, that UI stays gone from that page,
+  until the user [takes the tab over](user-takeover.md).
 - An extension that recreates its iframe on every draw closes the session on
   each draw; bro reattaches on the next call but cannot keep a long-lived
   monitor attached through it.

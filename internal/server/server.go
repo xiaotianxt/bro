@@ -194,7 +194,9 @@ const instructions = `bro drives the user's real, signed-in browser.
 
 When a page asks for a username and password, sign in with bro's password-manager tools instead of handing the login back to the user: login_form_inspect, then onepassword_find_logins, then onepassword_fill_login, then submit the form. 1Password supplies the values through its local CLI; they never appear in tool arguments or results, so the agent never sees the password. The user still approves 1Password unlock and any MFA prompt.
 
-When a page asks for the characters in an image CAPTCHA, do not solve it yourself: call browser_captcha, which shows the image to the user and fills in what they type.`
+When a page asks for the characters in an image CAPTCHA, do not solve it yourself: call browser_captcha, which shows the image to the user and fills in what they type.
+
+When a page needs something only the user can do in it, such as a passkey, a security key, a one-time code or another kind of CAPTCHA, call browser_handoff with what they should do; for a passkey, also pass the ref of the page's passkey button, and bro clicks it first. It gives them the tab, with their password manager's prompts, and waits until they hand it back. When a call fails because the user is operating the tab, they took it themselves: wait with browser_handoff, without a reason.`
 
 func newMCPServer(cfg Config, b *bridge.Bridge, f *facade.Facade, tools []*mcp.Tool, live *liveSessions) *mcp.Server {
 	ctx, cancel := context.WithCancel(context.Background())
@@ -266,7 +268,7 @@ func (s *session) call(ctx context.Context, req *mcp.CallToolRequest) (*mcp.Call
 	}()
 	route := catalog.RouteFor(name)
 	switch route {
-	case catalog.Observe, catalog.Act, catalog.Click, catalog.Fill, catalog.Press, catalog.Close, catalog.Captcha, catalog.Microphone:
+	case catalog.Observe, catalog.Act, catalog.Click, catalog.Fill, catalog.Press, catalog.Close, catalog.Captcha, catalog.Microphone, catalog.Handoff:
 		if _, ok := args["targetId"]; !ok {
 			s.mu.Lock()
 			last := s.last
@@ -329,6 +331,12 @@ func (s *session) call(ctx context.Context, req *mcp.CallToolRequest) (*mcp.Call
 		return s.targeted(rendered(facade.RenderAct)(f.Captcha(ctx, args))), nil
 	case catalog.Microphone:
 		value, err := f.Microphone(ctx, args)
+		if err == nil {
+			s.track(value)
+		}
+		return facadeResult(value, err), nil
+	case catalog.Handoff:
+		value, err := f.Handoff(ctx, args)
 		if err == nil {
 			s.track(value)
 		}

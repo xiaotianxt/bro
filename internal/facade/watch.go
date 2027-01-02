@@ -429,6 +429,9 @@ func (w *watch) setTrouble(state, message string, now time.Time) {
 		bound, reason = watchUnresponsiveEnd, endUnresponsive
 	case "disconnected":
 		bound, reason = watchDisconnectedEnd, endDisconnected
+	case "user_control":
+		// The watch goes on when the user hands the tab back.
+		return
 	default:
 		bound, reason = watchErrorEnd, endError
 	}
@@ -482,6 +485,10 @@ func (w *watch) probe(ctx context.Context) (failure string) {
 			return ""
 		}
 		msg = strings.TrimPrefix(msg, "Error: ")
+		if strings.Contains(msg, bridge.UserControl) {
+			w.setTrouble("user_control", msg, now)
+			return msg
+		}
 		w.setTrouble("error", msg, now)
 		return msg
 	}
@@ -1099,6 +1106,10 @@ func (f *Facade) waitText(ctx context.Context, s session, cond waitCondition, ti
 		lastError = w.troubleError
 		if lastError == "" && tab == "frozen" {
 			lastError = fmt.Sprintf("tab %d is frozen: Chrome runs nothing in it until it unfreezes", tabID)
+		}
+		if w.trouble == "user_control" {
+			w.mu.Unlock()
+			return false, "", ToolFailedError{"watch_probe", lastError}
 		}
 		if reason == endDisconnected || w.trouble == "disconnected" {
 			w.mu.Unlock()

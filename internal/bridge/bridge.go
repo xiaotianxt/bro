@@ -31,6 +31,11 @@ var (
 	ErrCancelled    = errors.New("request cancelled; already-dispatched effects are not undone")
 )
 
+// UserControl starts the extension's refusal of a call on a tab the user took
+// over (USER_CONTROL in extension/src/background/takeover.ts). Retrying cannot
+// help until the user hands the tab back.
+const UserControl = "The user is operating this tab"
+
 // UnknownBrowserError names a browserId that is not connected.
 type UnknownBrowserError struct{ BrowserID string }
 

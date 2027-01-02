@@ -8,7 +8,8 @@
 // document set src on a detached iframe and create no frame: the session stays
 // attached while the agent clicks and types into login fields. The extension
 // stays enabled and keeps working elsewhere; reloading or navigating the page
-// restores its in-page UI there.
+// restores its in-page UI there. So does a user takeover (takeover.ts), which
+// puts the removed iframes back without a reload.
 
 export function isForeignExtensionRejection(browserMessage: string): boolean {
   return browserMessage.includes('Cannot access a chrome-extension:// URL of different extension')
@@ -35,14 +36,39 @@ export async function removeForeignExtensionFrames(tabId: number): Promise<numbe
   return results.reduce((sum, frame) => sum + (frame.result ?? 0), 0)
 }
 
+/** Puts back, in every frame of the tab, the iframes bro removed from the current documents. */
+export async function restoreForeignExtensionFrames(tabId: number): Promise<void> {
+  await chrome.scripting.executeScript({
+    target: { tabId, allFrames: true },
+    world: 'ISOLATED',
+    injectImmediately: true,
+    func: restoreFrames,
+  })
+}
+
+// Lives in bro's isolated world for as long as the document. Keyed by parent,
+// so an extension that makes a new iframe for every draw gets its last one back.
+type Removed = typeof globalThis & { __broRemovedFrames?: Map<ParentNode, Element> }
+
+// Serialized into each frame by executeScript: must stay self-contained.
+function restoreFrames(): void {
+  const scope = globalThis as Removed
+  // The element kept the src its extension last set, even while detached. A
+  // parent outside the document is a hidden prompt: it shows when drawn again.
+  for (const [parent, frame] of scope.__broRemovedFrames ?? []) if (!frame.parentNode) parent.append(frame)
+  delete scope.__broRemovedFrames
+}
+
 // Serialized into each frame by executeScript: must stay self-contained.
 function removeFrames(ownId: string): number {
   const own = `chrome-extension://${ownId}/`
+  const kept = ((globalThis as Removed).__broRemovedFrames ??= new Map())
   let removed = 0
   const visit = (root: Document | ShadowRoot) => {
     for (const element of root.querySelectorAll('*')) {
       if (element instanceof HTMLIFrameElement || element instanceof HTMLFrameElement) {
         if (element.src.startsWith('chrome-extension://') && !element.src.startsWith(own)) {
+          kept.set(element.parentNode as ParentNode, element)
           element.remove()
           removed++
         }

@@ -18,6 +18,12 @@
       "128": "icon128.png"
     }
   },
+  "commands": {
+    "take-over": {
+      "suggested_key": { "default": "Alt+Shift+B" },
+      "description": "Take over the current tab from the agent, or hand it back"
+    }
+  },
   "permissions": [
     "storage",
     "management",

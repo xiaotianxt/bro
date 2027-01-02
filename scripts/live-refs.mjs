@@ -1581,6 +1581,107 @@ try {
       await tool('browser_close', { targetId: opened.targetId })
     }
   })
+  // What the user does outside the page. An extension's own event is the
+  // closest a test gets to a press of its toolbar button.
+  const inWorker = async (expression) => {
+    const devtools = await browserSession()
+    let r
+    try {
+      const { sessionId } = await devtools.send('Target.attachToTarget', { targetId: worker.targetId, flatten: true })
+      r = await devtools.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, sessionId)
+    } finally {
+      devtools.close()
+    }
+    assert.ok(!r.exceptionDetails, r.exceptionDetails?.exception?.description)
+    return r.result.value
+  }
+  const pressButton = (tabId) => inWorker(`chrome.tabs.get(${tabId}).then((tab) => chrome.action.onClicked.dispatch(tab))`)
+  const badge = (tabId) => inWorker(`chrome.action.getBadgeText({ tabId: ${tabId} })`)
+  const USER_HAS_IT = /The user is operating this tab/
+  check('HANDOFF: the user takes a tab mid-call, signs in with the password manager, and hands it back', { exclusive: true }, async () => {
+    const url = `${rootUrl}/password-manager?takeover`
+    const opened = await openTarget(url, true)
+    const { tabId, targetId } = opened
+    const devtools = await browserSession()
+    try {
+      const page = await waitUntil(() => devtools.page(url).catch(() => false), 'page target')
+      const dom = async () => JSON.stringify(await devtools.send('DOM.getDocument', { depth: -1, pierce: true }, page))
+      const js = async (expression) => (await devtools.send('Runtime.evaluate', { expression, returnByValue: true }, page)).result.value
+      const typeIn = async (id, value) => {
+        await js(`document.getElementById('${id}').focus()`)
+        await devtools.send('Input.insertText', { text: value }, page)
+      }
+      // The agent's work removes the prompt and leaves state in the page.
+      await act(tabId, [{ type: 'fill', role: 'textbox', name: 'Username', value: 'luna' }])
+      assert.ok(!(await dom()).includes('menu.html'), 'an action removes the menu')
+      const watch = (await tool('browser_watch', { targetId, change: true })).structuredContent
+      const inFlight = tool('browser_act', { targetId, steps: [{ type: 'evaluate', code: 'await new Promise(r => setTimeout(r, 20000))' }] }, USER_HAS_IT)
+      inFlight.catch(() => {}) // Awaited below, unless an assertion fails first.
+      await new Promise((r) => setTimeout(r, 500))
+      const began = performance.now()
+      await pressButton(tabId)
+      await inFlight
+      assert.ok(performance.now() - began < 3000, 'the call in flight fails at once')
+      await waitUntil(async () => (await dom()).includes('menu.html'), 'the menu, without a reload')
+      assert.equal(await js('username.value'), 'luna', 'the page was not reloaded')
+      assert.equal(await badge(tabId), 'YOU')
+      // No call reaches the tab, whichever way it goes.
+      const calls = {
+        browser_observe: { targetId }, browser_click: { targetId, role: 'button', name: 'Sign in' },
+        browser_act: { targetId, steps: [{ type: 'evaluate', code: 'document.title' }] },
+        computer: { tabId, action: 'screenshot' }, login_form_inspect: { browserId: (await tool('browsers_context')).structuredContent.defaultBrowserId, tabId },
+        browser_attach: { tabId }, browser_close: { targetId }, tabs_finalize: { closeTabIds: [tabId] },
+      }
+      const heard = []
+      for (const [name, args] of Object.entries(calls)) heard.push(text(await tool(name, args, USER_HAS_IT)))
+      await typeIn('password', 'typed-by-the-user')
+      await js("username.value = ''"); await typeIn('username', 'user-typed-code')
+      await new Promise((r) => setTimeout(r, 1500))
+      assert.ok((await dom()).includes('menu.html'), 'the menu stays while the user has the tab')
+      const waiting = tool('browser_handoff', { targetId })
+      await js("document.querySelector('button').click()")
+      await pressButton(tabId)
+      assert.equal((await waiting).structuredContent.control, 'agent')
+      assert.equal(await badge(tabId), '')
+      heard.push(text(await tool('browser_watch', { watchId: watch.watchId, cursor: 0, stop: true })))
+      assert.ok(!/typed-by-the-user|user-typed-code/.test(heard.join('\n')), 'nothing the user typed was reported')
+      // The agent goes on where the user left off.
+      assert.match(await evaluate(tabId, 'out.textContent'), /^SIGNED_IN:user-typed-code\/17$/)
+    } finally {
+      devtools.close()
+      if ((await badge(tabId)) === 'YOU') await pressButton(tabId)
+      await closeTarget(opened)
+    }
+  })
+  check('HANDOFF: an agent gives the user a tab, which a navigation and a closing agent leave alone', { exclusive: true }, async () => {
+    const front = await openTarget(`${rootUrl}/blank`, true)
+    const opened = await openTarget(`${rootUrl}/password-manager?given`, false)
+    const { tabId, targetId } = opened
+    try {
+      await observeTab(tabId)
+      const given = (await tool('browser_handoff', { targetId, reason: 'Approve the passkey', waitMs: 0 })).structuredContent
+      assert.equal(given.control, 'user')
+      assert.equal(await inWorker(`chrome.tabs.get(${tabId}).then((t) => t.active)`), true)
+      assert.match(await inWorker(`chrome.action.getTitle({ tabId: ${tabId} })`), /The agent asks: Approve the passkey/)
+      await inWorker(`chrome.tabs.update(${tabId}, { url: '${rootUrl}/password-manager?next' })`)
+      await waitUntil(() => inWorker(`chrome.tabs.get(${tabId}).then((t) => t.status === 'complete' && t.url.endsWith('?next'))`), 'navigation')
+      await waitUntil(async () => (await badge(tabId)) === 'YOU', 'badge after the navigation')
+      await tool('browser_close', { targetId }, USER_HAS_IT)
+      assert.equal((await tool('browser_handoff', { targetId, userDone: true })).structuredContent.control, 'agent')
+      // A passkey: bro clicks the page's button, and the page moving on ends it.
+      const passkeyRefId = refFor(await observeTab(tabId), 'button', 'Sign in')
+      await tool('browser_handoff', { targetId, reason: 'Approve the passkey', passkeyRefId, waitMs: 0 })
+      assert.match(await inWorker(`chrome.scripting.executeScript({ target: { tabId: ${tabId} }, func: () => document.getElementById('out').textContent }).then(([r]) => r.result)`), /^SIGNED_IN/)
+      const waiting = tool('browser_handoff', { targetId })
+      await inWorker(`chrome.tabs.update(${tabId}, { url: '${rootUrl}/password-manager?signed-in' })`)
+      assert.equal((await waiting).structuredContent.control, 'agent')
+      assert.ok(await inWorker("chrome.commands.getAll().then((all) => all.find((c) => c.name === 'take-over')?.shortcut)"), 'the shortcut is assigned')
+    } finally {
+      if ((await badge(tabId)) === 'YOU') await pressButton(tabId)
+      await closeTarget(opened)
+      await closeTarget(front)
+    }
+  })
   check('native dialogs are answered, reported, and never hang the tab', async () => {
     const opened = (await tool('browser_open', { url: `${rootUrl}/dialogs`, observe: false })).structuredContent
     const act = async (steps) => text(await tool('browser_act', { targetId: opened.targetId, steps }))

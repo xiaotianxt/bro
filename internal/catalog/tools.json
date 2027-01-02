@@ -1778,6 +1778,47 @@
     }
   },
   {
+    "name": "browser_handoff",
+    "description": "Give the target's tab to the user for a step only they can do in it: a passkey, security key, one-time code, or a CAPTCHA browser_captcha cannot show. bro lets go of the tab, puts back their password manager's prompts, shows the tab in its window, and waits until they hand it back with bro's toolbar button or shortcut. Meanwhile every other call on the tab fails and nothing in it is read. Sign in with a saved password yourself (login_form_inspect) instead. The user can also take the tab at any time; calls then fail saying so, and this tool without a reason waits for them. control: agent means observe and go on; user means still waiting, so call again without a reason. Use waitMs: 0 to return at once when you must message the user first.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "reason": {
+          "description": "What the user should do, in one sentence; shown on bro's toolbar button. Starts a handoff. Omit it to only wait.",
+          "minLength": 1,
+          "maxLength": 300,
+          "type": "string"
+        },
+        "passkeyRefId": {
+          "description": "Ref of the page's own passkey button (\"Sign in with a passkey\"). bro clicks it and gives the user the tab with their password manager's prompt open, so they only approve it there. The tab also comes back by itself once the page navigates.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "targetId": {
+          "description": "From browser_open or browser_attach. Defaults to the target this session last opened or used.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "userDone": {
+          "description": "true takes the tab back. Only after the user told you in chat that they are finished with it.",
+          "type": "boolean"
+        },
+        "waitMs": {
+          "default": 100000,
+          "maximum": 100000,
+          "minimum": 0,
+          "type": "integer",
+          "description": "How long to wait for the user in this call."
+        }
+      },
+      "type": "object"
+    },
+    "_meta": {
+      "bro/capability": "login",
+      "bro/default": false
+    }
+  },
+  {
     "name": "browser_microphone",
     "description": "Let the target's site use the user's real microphone without the browser's permission prompt, which nobody can answer in a background tab. Call it before the page asks for the microphone, only when the user's task needs their microphone on this site. Covers the whole site in every tab, one site at a time, and ends by itself after durationMinutes; call again with allow: false as soon as the task is done and before closing the target, which also ends a grant made for another site. A site the user blocked stays blocked. The operating system must also let the browser use the microphone.",
     "inputSchema": {

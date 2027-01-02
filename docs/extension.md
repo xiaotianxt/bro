@@ -43,6 +43,13 @@ frame origins without CDP; empty inventories are inconclusive. See
 [extension pause](extension-pause.md) for authorization, recovery limits and the
 isolated cross-extension regression test.
 
+## User Takeover
+
+The toolbar button and the `take-over` command pass a tab between the agent and
+the user. `takeover.ts` holds the state, in session storage so a restarted
+worker keeps it; the worker refuses page tools there, and `cdp.ts` refuses to
+attach. See [user takeover](user-takeover.md).
+
 ## Microphone
 
 `browser_microphone` needs the `contentSettings` permission. The browser may

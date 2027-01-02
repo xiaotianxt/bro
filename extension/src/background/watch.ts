@@ -33,6 +33,7 @@ import { bridgeClient } from './bridge-client.js'
 import { getBrowserFrames, sendToFrame, type BrowserFrame } from './frames.js'
 import { inLivePage, keepLive, stalledState } from './render-state.js'
 import { describeNode, refNode, resolveNamed, withRef } from './tools/accessibility.js'
+import { assertAgentControls, userControls } from './takeover.js'
 import { registerTool } from './tool-registry.js'
 
 // frameId is the CDP frame id observe prints; scriptFrame is the
@@ -315,7 +316,26 @@ function latch(cmd: ProbeCommand, limits: { records: number; snippet: number; te
 
 const LIMITS = { records: 50, snippet: 160, text: 4000, items: 200, costFactor: 4 }
 
+/**
+ * Ends every watch's page side, with the values it has not reported: a latch
+ * hears what is typed into the page. The next probe after the user hands the
+ * tab back installs it again.
+ */
+export async function stopLatches(tabId: number): Promise<void> {
+  await chrome.scripting.executeScript({
+    target: { tabId, allFrames: true },
+    world: 'ISOLATED',
+    injectImmediately: true,
+    func: () => {
+      const scope = globalThis as typeof globalThis & { __broWatches?: Map<string, { cleanup: () => void }> }
+      for (const watch of scope.__broWatches?.values() ?? []) watch.cleanup()
+      scope.__broWatches?.clear()
+    },
+  })
+}
+
 function inPage(tabId: number, frameId: number, cmd: ProbeCommand) {
+  assertAgentControls(tabId)
   const injection: chrome.scripting.ScriptInjection<[ProbeCommand, typeof LIMITS, string], ReturnType<typeof latch>> = {
     target: { tabId, frameIds: [frameId] }, world: 'ISOLATED', func: latch, args: [cmd, LIMITS, PUSH],
   }
@@ -476,7 +496,8 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
   const watch = typeof m.watchId === 'string' ? active.get(m.watchId) : undefined
   // Only the latch of a watch this worker knows, in its own tab and frame.
   // An unknown watch (a worker restart) is left for the next probe.
-  const ok = sender.id === chrome.runtime.id && watch !== undefined && watch.tabId === tabId && watch.frameId === sender.frameId
+  const ok = sender.id === chrome.runtime.id && watch !== undefined && watch.tabId === tabId && watch.frameId === sender.frameId &&
+    !userControls(watch.tabId)
   sendResponse({ delivered: ok && sendEvent(watch.cmd.watchId, watch.tabId, m.result as ProbeResult) })
   return false
 })
@@ -485,7 +506,7 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
 // and URL; the server reports the navigation and re-pins a node target.
 chrome.webNavigation.onDOMContentLoaded.addListener(({ tabId, frameId }) => {
   for (const watch of active.values()) {
-    if (watch.tabId !== tabId || watch.frameId !== frameId) continue
+    if (watch.tabId !== tabId || watch.frameId !== frameId || userControls(tabId)) continue
     void inPage(tabId, frameId, watch.cmd).then(
       (page) => {
         if (page) sendEvent(watch.cmd.watchId, tabId, { tab: 'live', ...page })

@@ -417,6 +417,9 @@ func privateCall(ctx context.Context, b *bridge.Bridge, tool string, args any, t
 		return nil, failure("Login browser operation failed; inspect state before any retry")
 	}
 	if reply.IsError {
+		if strings.Contains(string(reply.Result), bridge.UserControl) {
+			return nil, failure(bridge.UserControl + "; no fill was retried. Call browser_handoff without a reason to wait until they hand it back, then inspect again")
+		}
 		return nil, failure("Login browser operation failed; no credentials or raw error returned")
 	}
 	var envelope struct {

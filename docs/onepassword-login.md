@@ -4,7 +4,8 @@
 
 Requires 1Password CLI (`op`), a configured account and approved CLI access on the
 machine running bro. Unlock/biometric approval is a user action. This is a
-username/password workflow, not a passkey, CAPTCHA or MFA implementation.
+username/password workflow, not a passkey, CAPTCHA or MFA implementation; for
+those, [hand the tab to the user](user-takeover.md).
 
 Discover the `login` capability pack (Pi search: `1Password login`):
 

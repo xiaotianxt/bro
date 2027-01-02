@@ -16,6 +16,7 @@
 // check that only asks whether it is visible.
 
 import { cdpSession } from './cdp.js'
+import { assertAgentControls } from './takeover.js'
 
 /**
  * - painting: visible; the tab composites frames by itself.
@@ -167,6 +168,7 @@ export async function inLivePage<Args extends unknown[], Result>(
   })
   try {
     await Promise.race([keepLive(tabId), failed])
+    assertAgentControls(tabId)
     return await Promise.race([chrome.scripting.executeScript(injection), failed])
   } finally {
     stop()

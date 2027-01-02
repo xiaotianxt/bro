@@ -1,5 +1,6 @@
 // Tab management tools — tabs_context, tabs_create, tabs_context_mcp, tabs_create_mcp
 
+import { assertAgentControls } from '../takeover.js'
 import type { ToolResult } from '@bro/shared'
 import { registerTool } from '../tool-registry.js'
 import { ReadinessTimeout, navigateDocument } from '../navigation.js'
@@ -624,6 +625,8 @@ async function executeTabsCreateMcp(_tabId: number, rawArgs: unknown): Promise<T
 // nothing restarts them until a window opens, so bro stays disconnected. Every
 // bro tab removal therefore leaves a New Tab page behind in that case.
 async function removeTab(tabId: number): Promise<void> {
+  // An agent that finishes or gives up leaves the user's tab open.
+  assertAgentControls(tabId)
   const tabs = await chrome.tabs.query({})
   if (tabs.length === 1 && tabs[0]!.id === tabId)
     await chrome.tabs.create({ windowId: tabs[0]!.windowId, active: false })

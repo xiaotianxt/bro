@@ -10,6 +10,7 @@ import { ActiveRequestTracker } from './request-tracker.js'
 import { restoreUserScripts } from '../userscripts.js'
 import { restoreRenderPump } from './render-pump.js'
 import { keepLive } from './render-state.js'
+import { markUsed, restoreTakeovers, whileAgentControls } from './takeover.js'
 // Register all tools (side-effect imports — each module calls registerTool)
 import './tools/computer.js'
 import './tools/navigation.js'
@@ -21,6 +22,7 @@ import './tools/misc.js'
 import './tools/userscripts.js'
 import './tools/extensions.js'
 import './tools/microphone.js'
+import './tools/handoff.js'
 import './watch.js'
 import { authorizeLoginFill, revokeLoginForm } from './tools/login.js'
 
@@ -44,7 +46,7 @@ void restoreUserScripts().catch((error: unknown) => {
   console.warn('[UserScripts] Failed to restore registered scripts:', error)
 })
 
-void restoreRenderPump().catch((error: unknown) => {
+void restoreTakeovers().then(restoreRenderPump).catch((error: unknown) => {
   console.warn('[RenderPump] Failed to restore background tabs:', error)
 })
 
@@ -55,11 +57,6 @@ function detachIfIdle(tabId: number): void {
     // Detach is best-effort; tool results should not fail because cleanup did.
   })
 }
-
-// Open the options page when the user clicks the extension icon.
-chrome.action.onClicked.addListener(() => {
-  void chrome.runtime.openOptionsPage()
-})
 
 void bridgeClient.connect().catch((error: unknown) => {
   console.error('[ServiceWorker] Initial connection failed:', error)
@@ -72,6 +69,16 @@ const PAGE_TOOLS = new Set([
   'read_page', 'find', 'get_page_text', 'extract_page', 'form_input', 'frames_list', 'javascript_tool',
   'click_element', 'scroll_element', 'fill_element', 'get_element_info', 'wait_for_element', 'act_element',
   'file_upload', 'computer', '__bro_login_inspect', '__bro_login_fill',
+])
+
+// Tools that touch no page, so they also run on a tab the user took over. Any
+// other tool is refused there. Closing a tab is refused in tools/tabs.ts.
+const TAKEOVER_TOOLS = new Set([
+  'handoff', 'debugger_diagnose', 'dialog_answer', 'microphone_access',
+  'tabs_context', 'tabs_create', 'tabs_context_mcp', 'tabs_create_mcp', 'tabs_claim', 'tabs_finalize',
+  'tabs_activate', 'tabs_close', 'session_name',
+  'userscripts_register', 'userscripts_unregister', 'userscripts_list',
+  'extensions_status', 'extensions_pause', 'extensions_resume',
 ])
 
 // Handle incoming messages from the MCP server.
@@ -95,8 +102,18 @@ bridgeClient.onMessage(async (msg) => {
     }
 
     if (resolvedTabId !== undefined) takeDialogs(resolvedTabId)
-    if (resolvedTabId !== undefined && PAGE_TOOLS.has(tool)) await keepLive(resolvedTabId)
-    const handled = await dispatchTool(tool, resolvedTabId ?? 0, args)
+    await restoreTakeovers()
+    const target = resolvedTabId ?? 0
+    const run = async () => {
+      if (PAGE_TOOLS.has(tool)) await keepLive(target)
+      return dispatchTool(tool, target, args)
+    }
+    let handled
+    if (TAKEOVER_TOOLS.has(tool)) handled = await run()
+    else {
+      if (tabId !== undefined) await markUsed(tabId)
+      handled = await whileAgentControls(target, run)
+    }
     // Tools that report changes (act_element) have taken their dialogs already.
     const dialogs = resolvedTabId === undefined ? [] : takeDialogs(resolvedTabId)
     const result = dialogs.length

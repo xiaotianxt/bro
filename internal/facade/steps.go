@@ -673,6 +673,9 @@ func (f *Facade) refStateMet(ctx context.Context, s session, cond waitCondition)
 			}
 			return false, "", ToolFailedError{"get_element_info", msg}
 		}
+		if strings.Contains(msg, bridge.UserControl) {
+			return false, "", ToolFailedError{"get_element_info", msg}
+		}
 		return false, msg, nil
 	}
 	var info map[string]any

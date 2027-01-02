@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- You can take a tab over from an agent: click bro's toolbar button in a tab an
+  agent works in, or press Alt+Shift+B in any tab. bro lets go of the tab and
+  puts back the 1Password prompts it had removed, without a reload. Do it again
+  to hand the tab back. Calls on the tab meanwhile fail at once and say why,
+  instead of timing out. See `docs/user-takeover.md`.
+- New tool `browser_handoff`: an agent gives you the tab for a passkey, a
+  one-time code or a CAPTCHA and waits. For a passkey it clicks the page's
+  passkey button first, so you only approve the prompt.
+- In a tab an agent has worked in, the toolbar button no longer opens Settings.
+  Use Options in its right-click menu there.
+
 ## 2.7.0
 
 - New tool `browser_microphone`: lets the target's site use the microphone
