@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.8.0
 
 - You can take a tab over from an agent: click bro's toolbar button in a tab an
   agent works in, or press Alt+Shift+B in any tab. bro lets go of the tab and
@@ -12,6 +12,8 @@
   passkey button first, so you only approve the prompt.
 - In a tab an agent has worked in, the toolbar button no longer opens Settings.
   Use Options in its right-click menu there.
+- Restart the bro service after upgrading (`bro setup` does it), so the server
+  and the extension both know the new tool.
 
 ## 2.7.0
 
